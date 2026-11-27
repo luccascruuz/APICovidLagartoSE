@@ -17,6 +17,14 @@ export function sragRoutes(controller: SragController, dadosProntos: () => Promi
   router.get('/resumo', exigirDados, controller.resumo)
   router.get('/semanas', exigirDados, controller.semanas)
   router.get('/anos', exigirDados, controller.anos)
+  router.get('/municipios', exigirDados, controller.porMunicipio)
 
+  return router
+}
+
+export function municipiosRoutes(controller: SragController): Router {
+  const router = Router()
+  router.get('/', controller.municipios)
+  router.get('/:municipio', controller.municipio)
   return router
 }

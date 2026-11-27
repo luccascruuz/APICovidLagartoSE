@@ -1,4 +1,12 @@
-import type { Collection, Db, Filter, MongoClient } from 'mongodb'
+import type { Collection, Db, Document, Filter, MongoClient } from 'mongodb'
+import {
+  acumuladoresMongo,
+  grupoDeDocumentoMongo,
+  idDoGrupoMongo,
+  ordenarGrupos,
+  type Agrupamento,
+  type GrupoEstatisticas,
+} from './srag.estatisticas'
 import {
   removerDuplicados,
   type ExecucaoSincronizacao,
@@ -18,10 +26,12 @@ export const COLECOES = {
 } as const
 
 const SEM_ID = { projection: { _id: 0 } } as const
+const LOTE_INSERCAO = 1000
 
 export function filtroMongo(f: FiltroCasos): Filter<CasoSrag> {
   const filtro: Filter<CasoSrag> = {}
   if (f.anos?.length) filtro.ano = { $in: f.anos }
+  if (f.municipios?.length) filtro['municipioResidencia.codigoIbge'] = { $in: f.municipios }
   if (f.semanaInicio !== undefined || f.semanaFim !== undefined) {
     filtro.semanaEpidemiologica = {
       ...(f.semanaInicio !== undefined ? { $gte: f.semanaInicio } : {}),
@@ -44,19 +54,30 @@ export function filtroMongo(f: FiltroCasos): Filter<CasoSrag> {
   return filtro
 }
 
+export interface OpcoesMongoRepository {
+  validadeFontesMs?: number
+  agora?: () => number
+}
+
 export class MongoSragRepository implements SragRepository {
   private readonly casos: Collection<CasoSrag>
   private readonly colecaoFontes: Collection<DocumentoFonte>
   private readonly colecaoSincronizacoes: Collection<ExecucaoSincronizacao>
   private indices: Promise<void> | null = null
+  private fontesEmMemoria: { valor: Promise<FonteAno[]>; lidoEm: number } | null = null
+  private readonly validadeFontesMs: number
+  private readonly agora: () => number
 
   constructor(
     private readonly client: MongoClient,
     db: Db,
+    opcoes: OpcoesMongoRepository = {},
   ) {
     this.casos = db.collection<CasoSrag>(COLECOES.casos)
     this.colecaoFontes = db.collection<DocumentoFonte>(COLECOES.fontes)
     this.colecaoSincronizacoes = db.collection<ExecucaoSincronizacao>(COLECOES.sincronizacoes)
+    this.validadeFontesMs = opcoes.validadeFontesMs ?? 30_000
+    this.agora = opcoes.agora ?? Date.now
   }
 
   garantirIndices(): Promise<void> {
@@ -66,6 +87,7 @@ export class MongoSragRepository implements SragRepository {
         { key: { id: 1 }, name: 'id' },
         { key: { ano: 1, dataInicioSintomas: 1, id: 1 }, name: 'ordem_padrao' },
         { key: { ano: 1, semanaEpidemiologica: 1 }, name: 'ano_semana' },
+        { key: { 'municipioResidencia.codigoIbge': 1, ano: 1 }, name: 'municipio_ano' },
         { key: { classificacao: 1 }, name: 'classificacao' },
         { key: { evolucao: 1 }, name: 'evolucao' },
       ])
@@ -84,7 +106,10 @@ export class MongoSragRepository implements SragRepository {
     try {
       await sessao.withTransaction(async () => {
         await this.casos.deleteMany({ ano: fonte.ano }, { session: sessao })
-        if (unicos.length) await this.casos.insertMany(unicos.map((c) => ({ ...c })), { session: sessao })
+        for (let i = 0; i < unicos.length; i += LOTE_INSERCAO) {
+          const lote = unicos.slice(i, i + LOTE_INSERCAO).map((c) => ({ ...c }))
+          await this.casos.insertMany(lote, { session: sessao, ordered: false })
+        }
         await this.colecaoFontes.replaceOne(
           { _id: fonte.ano },
           { ...fonte, totalCasos: unicos.length },
@@ -93,11 +118,25 @@ export class MongoSragRepository implements SragRepository {
       })
     } finally {
       await sessao.endSession()
+      this.fontesEmMemoria = null
     }
   }
 
   async listar(filtro: FiltroCasos): Promise<CasoSrag[]> {
     return this.casos.find(filtroMongo(filtro), SEM_ID).sort({ ano: 1, dataInicioSintomas: 1, id: 1 }).toArray()
+  }
+
+  async estatisticas(filtro: FiltroCasos, agrupamento?: Agrupamento): Promise<GrupoEstatisticas[]> {
+    const pipeline: Document[] = [
+      { $match: filtroMongo(filtro) },
+      { $group: { _id: idDoGrupoMongo(agrupamento), ...acumuladoresMongo() } },
+    ]
+    const documentos = await this.casos.aggregate<Record<string, unknown>>(pipeline).toArray()
+    const grupos = documentos.map((d) => grupoDeDocumentoMongo(d, agrupamento))
+    if (!agrupamento && grupos.length === 0) {
+      return [grupoDeDocumentoMongo({ _id: null, total: 0, hospitalizados: 0, internadosUti: 0 })]
+    }
+    return ordenarGrupos(grupos)
   }
 
   async buscar(filtro: FiltroCasos, { pagina, limite, ordem }: Paginacao) {
@@ -119,9 +158,21 @@ export class MongoSragRepository implements SragRepository {
     return this.casos.findOne({ id }, { ...SEM_ID, sort: { ano: 1 } })
   }
 
-  async fontes(): Promise<FonteAno[]> {
-    const documentos = await this.colecaoFontes.find({}, SEM_ID).sort({ ano: 1 }).toArray()
-    return documentos as FonteAno[]
+  fontes(): Promise<FonteAno[]> {
+    const agora = this.agora()
+    if (this.fontesEmMemoria && agora - this.fontesEmMemoria.lidoEm < this.validadeFontesMs) {
+      return this.fontesEmMemoria.valor
+    }
+    const valor = this.colecaoFontes
+      .find({}, SEM_ID)
+      .sort({ ano: 1 })
+      .toArray()
+      .then((documentos) => documentos as FonteAno[])
+    this.fontesEmMemoria = { valor, lidoEm: agora }
+    valor.catch(() => {
+      this.fontesEmMemoria = null
+    })
+    return valor
   }
 
   async registrarSincronizacao(execucao: ExecucaoSincronizacao): Promise<void> {

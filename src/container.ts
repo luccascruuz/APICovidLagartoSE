@@ -6,7 +6,6 @@ import { FileCache } from './ingestion/file-cache'
 import { OpenDataSusClient } from './ingestion/opendatasus.client'
 import { SyncService } from './ingestion/sync.service'
 import { EstadoDados } from './modules/sistema/estado-dados'
-import { CachedSragRepository } from './modules/srag/srag.cached.repository'
 import { MongoSragRepository } from './modules/srag/srag.mongo.repository'
 import { InMemorySragRepository, type SragRepository } from './modules/srag/srag.repository'
 import { SragService } from './modules/srag/srag.service'
@@ -33,10 +32,31 @@ function versaoDoPacote(): string {
 
 export function criarClienteMongo(uri: string): MongoClient {
   return new MongoClient(uri, {
-    appName: 'api-srag-lagarto-se',
+    appName: 'api-srag-sergipe',
     maxPoolSize: 5,
     serverSelectionTimeoutMS: 10_000,
   })
+}
+
+const ERROS_DE_REDE = /ESERVFAIL|ETIMEOUT|ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|Server selection timed out/i
+
+export async function conectarComRetentativas(
+  cliente: Pick<MongoClient, 'connect'>,
+  opcoes: { tentativas?: number; esperar?: (ms: number) => Promise<void>; aoFalhar?: (tentativa: number, erro: unknown) => void } = {},
+): Promise<void> {
+  const tentativas = opcoes.tentativas ?? 6
+  const esperar = opcoes.esperar ?? ((ms: number) => new Promise<void>((resolver) => setTimeout(resolver, ms)))
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      await cliente.connect()
+      return
+    } catch (erro) {
+      const deRede = ERROS_DE_REDE.test(String((erro as Error)?.message ?? erro))
+      if (!deRede || tentativa >= tentativas) throw erro
+      opcoes.aoFalhar?.(tentativa, erro)
+      await esperar(2000 * tentativa)
+    }
+  }
 }
 
 export function criarContainer(opcoes: OpcoesContainer) {
@@ -55,24 +75,20 @@ export function criarContainer(opcoes: OpcoesContainer) {
   })
 
   let cliente: MongoClient | null = null
-  let escrita: SragRepository
-  let leitura: SragRepository
+  let repository: SragRepository
   let cache: FileCache | null = null
 
   if (config.mongoUri) {
     cliente = criarClienteMongo(config.mongoUri)
-    escrita = new MongoSragRepository(cliente, cliente.db(config.mongoDb))
-    leitura =
-      config.mongoCacheSegundos > 0 ? new CachedSragRepository(escrita, config.mongoCacheSegundos * 1000) : escrita
+    repository = new MongoSragRepository(cliente, cliente.db(config.mongoDb))
   } else {
-    escrita = new InMemorySragRepository()
-    leitura = escrita
+    repository = new InMemorySragRepository()
     cache = new FileCache(config.dataDir)
   }
 
   const sync = opcoes.comSincronizacao
     ? new SyncService(
-        leitura,
+        repository,
         new OpenDataSusClient(config.datasetUrl, fetch, {
           aoRetomar: ({ url, bytesRecebidos, tentativa, erro }) =>
             logger.warn(
@@ -83,7 +99,6 @@ export function criarContainer(opcoes: OpcoesContainer) {
         cache,
         {
           anos: opcoes.anos ?? config.anos,
-          municipioIbge: config.municipio.codigoIbge,
           intervaloHoras: config.syncIntervaloHoras,
           origem: opcoes.origem,
         },
@@ -95,14 +110,21 @@ export function criarContainer(opcoes: OpcoesContainer) {
   return {
     config,
     logger,
-    repository: leitura,
+    repository,
     sync,
-    estado: new EstadoDados(leitura, sync),
+    estado: new EstadoDados(repository, sync),
     monitoramento,
     inicioProcesso,
     metricas: new Metricas(inicioProcesso),
-    service: new SragService(leitura),
+    service: new SragService(repository),
     armazenamento: cliente ? ('mongodb' as const) : ('memoria' as const),
+    async conectar() {
+      if (!cliente) return
+      await conectarComRetentativas(cliente, {
+        aoFalhar: (tentativa, erro) =>
+          logger.warn({ tentativa, motivo: (erro as Error).message }, 'Falha ao conectar no MongoDB; tentando de novo'),
+      })
+    },
     async encerrar() {
       sync?.parar()
       await monitoramento.encerrar()

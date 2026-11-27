@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { filtrarMunicipio } from '../src/ingestion/csv-ingestor'
+import { filtrarPorResidencia } from '../src/ingestion/csv-ingestor'
 import { DownloadInterrompidoError, OpenDataSusClient } from '../src/ingestion/opendatasus.client'
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'srag-amostra.csv')
@@ -69,10 +69,10 @@ describe('download com retomada', () => {
 
   it('o CSV lido com quedas no meio dá o mesmo resultado que sem quedas', async () => {
     const dados = await readFile(FIXTURE)
-    const opcoes = { codigoIbge: '280350', anoArquivo: 2026 }
-    const esperado = await filtrarMunicipio(createReadStream(FIXTURE), opcoes)
+    const opcoes = { prefixoIbge: '28', anoArquivo: 2026 }
+    const esperado = await filtrarPorResidencia(createReadStream(FIXTURE), opcoes)
     const { fetchFn } = servidor(dados, { quedas: [333, 1, 2048, 50] })
-    const obtido = await filtrarMunicipio(await new OpenDataSusClient('https://x', fetchFn, semEspera).abrirCsv(URL_CSV), opcoes)
+    const obtido = await filtrarPorResidencia(await new OpenDataSusClient('https://x', fetchFn, semEspera).abrirCsv(URL_CSV), opcoes)
     expect(obtido).toEqual(esperado)
   })
 
@@ -108,7 +108,7 @@ describe('download com retomada', () => {
 describe('erros no meio da leitura', () => {
   it('viram rejeição da promessa, sem derrubar o processo', async () => {
     const entrada = new PassThrough()
-    const leitura = filtrarMunicipio(entrada, { codigoIbge: '280350', anoArquivo: 2026 })
+    const leitura = filtrarPorResidencia(entrada, { prefixoIbge: '28', anoArquivo: 2026 })
     entrada.write(await readFile(FIXTURE, 'utf8').then((t) => t.slice(0, 2000)))
     entrada.destroy(new TypeError('terminated'))
     await expect(leitura).rejects.toThrow('terminated')

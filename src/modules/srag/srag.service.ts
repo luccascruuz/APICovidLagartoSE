@@ -1,26 +1,8 @@
 import { intervaloDaSemana, semanaEpidemiologica, semanasNoAno } from '../../shared/epi-week'
-import {
-  AGENTE,
-  CLASSIFICACAO,
-  EVOLUCAO,
-  FAIXA_ETARIA,
-  SEXO,
-  SUPORTE_VENTILATORIO,
-  type Agente,
-  type Classificacao,
-  type Evolucao,
-  type FaixaEtaria,
-  type Sexo,
-  type SuporteVentilatorio,
-} from './srag.codes'
+import { MUNICIPIOS, type Municipio } from '../territorio/sergipe'
+import type { Agente, Classificacao, Evolucao, FaixaEtaria, Sexo, SuporteVentilatorio } from './srag.codes'
+import { estatisticasVazias, type Estatisticas } from './srag.estatisticas'
 import type { FiltroCasos, Paginacao, SragRepository } from './srag.repository'
-import type { CasoSrag } from './srag.types'
-
-function contar<K extends string>(chaves: Record<K, string>, valores: (K | null)[]): Record<K, number> {
-  const resultado = Object.fromEntries(Object.keys(chaves).map((k) => [k, 0])) as Record<K, number>
-  for (const valor of valores) if (valor !== null) resultado[valor]++
-  return resultado
-}
 
 export interface Resumo {
   totalCasos: number
@@ -69,9 +51,40 @@ export interface ComparativoAno {
   } | null
 }
 
+export interface CasosMunicipio {
+  municipio: Municipio
+  totalCasos: number
+  percentualDoEstado: number
+  hospitalizados: number
+  internadosUti: number
+  obitosSrag: number
+  casosEmAberto: number
+  porClassificacao: Record<Classificacao, number>
+}
+
+export type OrdemMunicipios = 'casos' | 'obitos' | 'uti' | 'nome'
+
 function percentual(atual: number, anterior: number): number | null {
   if (anterior === 0) return null
   return Math.round(((atual - anterior) / anterior) * 1000) / 10
+}
+
+export function paraResumo(e: Estatisticas): Resumo {
+  return {
+    totalCasos: e.total,
+    periodo: { primeiroInicioSintomas: e.primeiroInicioSintomas, ultimoInicioSintomas: e.ultimoInicioSintomas },
+    hospitalizados: e.hospitalizados,
+    internadosUti: e.internadosUti,
+    obitosSrag: e.porEvolucao.obito,
+    obitosOutrasCausas: e.porEvolucao.obito_outras_causas,
+    casosEmAberto: e.porEvolucao.em_aberto,
+    porClassificacao: e.porClassificacao,
+    porEvolucao: e.porEvolucao,
+    porSexo: e.porSexo,
+    porFaixaEtaria: e.porFaixaEtaria,
+    suporteVentilatorio: e.suporteVentilatorio,
+    agentesIdentificados: e.agentesIdentificados,
+  }
 }
 
 export class SragService {
@@ -79,6 +92,10 @@ export class SragService {
     private readonly repository: SragRepository,
     private readonly hoje: () => Date = () => new Date(),
   ) {}
+
+  private semanaAtual() {
+    return semanaEpidemiologica(this.hoje().toISOString().slice(0, 10))
+  }
 
   buscarCasos(filtro: FiltroCasos, paginacao: Paginacao) {
     return this.repository.buscar(filtro, paginacao)
@@ -93,44 +110,79 @@ export class SragService {
   }
 
   async resumo(filtro: FiltroCasos): Promise<Resumo> {
-    const casos = await this.repository.listar(filtro)
-    return resumir(casos)
+    const [grupo] = await this.repository.estatisticas(filtro)
+    return paraResumo(grupo?.estatisticas ?? estatisticasVazias())
+  }
+
+  async porMunicipio(filtro: FiltroCasos, ordem: OrdemMunicipios): Promise<CasosMunicipio[]> {
+    const grupos = await this.repository.estatisticas(filtro, 'municipio')
+    const porCodigo = new Map(grupos.map((g) => [g.municipio, g.estatisticas]))
+    const totalEstado = grupos.reduce((soma, g) => soma + g.estatisticas.total, 0)
+    const municipios = filtro.municipios?.length
+      ? MUNICIPIOS.filter((m) => filtro.municipios!.includes(m.codigoIbge))
+      : MUNICIPIOS
+
+    const linhas = municipios.map((municipio): CasosMunicipio => {
+      const e = porCodigo.get(municipio.codigoIbge) ?? estatisticasVazias()
+      return {
+        municipio,
+        totalCasos: e.total,
+        percentualDoEstado: totalEstado ? Math.round((e.total / totalEstado) * 1000) / 10 : 0,
+        hospitalizados: e.hospitalizados,
+        internadosUti: e.internadosUti,
+        obitosSrag: e.porEvolucao.obito,
+        casosEmAberto: e.porEvolucao.em_aberto,
+        porClassificacao: e.porClassificacao,
+      }
+    })
+
+    const criterio: Record<OrdemMunicipios, (l: CasosMunicipio) => number> = {
+      casos: (l) => l.totalCasos,
+      obitos: (l) => l.obitosSrag,
+      uti: (l) => l.internadosUti,
+      nome: () => 0,
+    }
+    return linhas.sort(
+      (a, b) => criterio[ordem](b) - criterio[ordem](a) || a.municipio.nome.localeCompare(b.municipio.nome, 'pt-BR'),
+    )
   }
 
   async comparativoAnual(filtro: Omit<FiltroCasos, 'anos'>): Promise<ComparativoAno[]> {
-    const [fontes, casos] = await Promise.all([this.repository.fontes(), this.repository.listar(filtro)])
-    const atual = semanaEpidemiologica(this.hoje().toISOString().slice(0, 10))
+    const atual = this.semanaAtual()
+    const [fontes, porAno, ateSemanaAtual] = await Promise.all([
+      this.repository.fontes(),
+      this.repository.estatisticas(filtro, 'ano'),
+      this.repository.estatisticas({ ...filtro, anos: [atual.ano - 1, atual.ano], semanaFim: atual.semana }, 'ano'),
+    ])
+    const estatisticasDoAno = (ano: number) => porAno.find((g) => g.ano === ano)?.estatisticas ?? estatisticasVazias()
+    const casosAteSemanaAtual = (ano: number) => ateSemanaAtual.find((g) => g.ano === ano)?.estatisticas.total ?? 0
 
     const linhas: ComparativoAno[] = fontes.map(({ ano }) => {
-      const doAno = casos.filter((c) => c.ano === ano)
-      const resumo = resumir(doAno)
+      const e = estatisticasDoAno(ano)
       const parcial = ano >= atual.ano
       const semanas = parcial ? Math.max(atual.semana, 1) : semanasNoAno(ano)
       return {
         ano,
         parcial,
         semanasNoPeriodo: semanas,
-        totalCasos: resumo.totalCasos,
-        mediaSemanal: Math.round((resumo.totalCasos / semanas) * 100) / 100,
-        hospitalizados: resumo.hospitalizados,
-        internadosUti: resumo.internadosUti,
-        obitosSrag: resumo.obitosSrag,
-        casosEmAberto: resumo.casosEmAberto,
-        porClassificacao: resumo.porClassificacao,
-        agentesIdentificados: resumo.agentesIdentificados,
+        totalCasos: e.total,
+        mediaSemanal: Math.round((e.total / semanas) * 100) / 100,
+        hospitalizados: e.hospitalizados,
+        internadosUti: e.internadosUti,
+        obitosSrag: e.porEvolucao.obito,
+        casosEmAberto: e.porEvolucao.em_aberto,
+        porClassificacao: e.porClassificacao,
+        agentesIdentificados: e.agentesIdentificados,
         comparacaoAnoAnterior: null,
       }
     })
-
-    const contarAteSemana = (ano: number, semana: number) =>
-      casos.filter((c) => c.ano === ano && c.semanaEpidemiologica <= semana).length
 
     for (const linha of linhas) {
       const anterior = linhas.find((l) => l.ano === linha.ano - 1)
       if (!anterior) continue
       const semanas = linha.parcial ? linha.semanasNoPeriodo : semanasNoAno(linha.ano)
-      const casosNestePeriodo = linha.parcial ? contarAteSemana(linha.ano, semanas) : linha.totalCasos
-      const casosAnoAnterior = linha.parcial ? contarAteSemana(anterior.ano, semanas) : anterior.totalCasos
+      const casosNestePeriodo = linha.parcial ? casosAteSemanaAtual(linha.ano) : linha.totalCasos
+      const casosAnoAnterior = linha.parcial ? casosAteSemanaAtual(anterior.ano) : anterior.totalCasos
       linha.comparacaoAnoAnterior = {
         criterio: linha.parcial ? 'mesmo_periodo' : 'ano_inteiro',
         semanas,
@@ -144,11 +196,11 @@ export class SragService {
   }
 
   async serieSemanal(ano: number, filtro: FiltroCasos, janela: number): Promise<PontoSemanal[]> {
-    const casos = await this.repository.listar({ ...filtro, anos: [ano] })
+    const grupos = await this.repository.estatisticas({ ...filtro, anos: [ano] }, 'semana')
 
-    const atual = semanaEpidemiologica(this.hoje().toISOString().slice(0, 10))
+    const atual = this.semanaAtual()
     const ultimaSemana = ano < atual.ano ? semanasNoAno(ano) : ano === atual.ano ? atual.semana : 0
-    const maiorSemanaComDados = casos.reduce((max, c) => Math.max(max, c.semanaEpidemiologica), 0)
+    const maiorSemanaComDados = grupos.reduce((max, g) => Math.max(max, g.semana ?? 0), 0)
     const total = Math.max(ultimaSemana, maiorSemanaComDados)
 
     const pontos: PontoSemanal[] = Array.from({ length: total }, (_, i) => ({
@@ -160,12 +212,12 @@ export class SragService {
       mediaMovel: null,
     }))
 
-    for (const caso of casos) {
-      const ponto = pontos[caso.semanaEpidemiologica - 1]
+    for (const grupo of grupos) {
+      const ponto = pontos[(grupo.semana ?? 0) - 1]
       if (!ponto) continue
-      ponto.casos++
-      if (caso.evolucao === 'obito') ponto.obitosSrag++
-      if (caso.uti === 'sim') ponto.internadosUti++
+      ponto.casos = grupo.estatisticas.total
+      ponto.obitosSrag = grupo.estatisticas.porEvolucao.obito
+      ponto.internadosUti = grupo.estatisticas.internadosUti
     }
 
     pontos.forEach((ponto, i) => {
@@ -175,32 +227,5 @@ export class SragService {
     })
 
     return pontos
-  }
-}
-
-export function resumir(casos: CasoSrag[]): Resumo {
-  const datas = casos.map((c) => c.dataInicioSintomas).sort()
-  const porEvolucao = contar(EVOLUCAO, casos.map((c) => c.evolucao))
-
-  const agentesIdentificados = contar<Agente>(AGENTE, [])
-  for (const caso of casos) for (const agente of caso.agentes) agentesIdentificados[agente]++
-
-  return {
-    totalCasos: casos.length,
-    periodo: { primeiroInicioSintomas: datas[0] ?? null, ultimoInicioSintomas: datas.at(-1) ?? null },
-    hospitalizados: casos.filter((c) => c.hospitalizado === 'sim').length,
-    internadosUti: casos.filter((c) => c.uti === 'sim').length,
-    obitosSrag: porEvolucao.obito,
-    obitosOutrasCausas: porEvolucao.obito_outras_causas,
-    casosEmAberto: porEvolucao.em_aberto,
-    porClassificacao: contar(CLASSIFICACAO, casos.map((c) => c.classificacao)),
-    porEvolucao,
-    porSexo: contar(SEXO, casos.map((c) => c.sexo)),
-    porFaixaEtaria: contar({ ...FAIXA_ETARIA, nao_informada: '' }, casos.map((c) => c.faixaEtaria ?? 'nao_informada')),
-    suporteVentilatorio: contar(
-      { ...SUPORTE_VENTILATORIO, nao_informado: '' },
-      casos.map((c) => c.suporteVentilatorio ?? 'nao_informado'),
-    ),
-    agentesIdentificados,
   }
 }

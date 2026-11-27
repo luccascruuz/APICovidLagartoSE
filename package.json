@@ -1,7 +1,7 @@
 {
-  "name": "api-srag-lagarto-se",
-  "version": "2.0.0",
-  "description": "API com os casos de Síndrome Respiratória Aguda Grave (SRAG) de Lagarto-SE, a partir dos dados abertos do Ministério da Saúde (SIVEP-Gripe / OpenDataSUS).",
+  "name": "api-srag-sergipe",
+  "version": "3.0.0",
+  "description": "API com os casos de Síndrome Respiratória Aguda Grave (SRAG) de Sergipe, por município, a partir dos dados abertos do Ministério da Saúde (SIVEP-Gripe / OpenDataSUS).",
   "private": true,
   "license": "ISC",
   "author": "Luccas Ribeiro Cruz",

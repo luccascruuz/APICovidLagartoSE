@@ -1,7 +1,9 @@
 import { monitoramentoNulo, type Monitoramento } from '../observability/monitoramento'
 import type { Logger } from '../shared/logger'
 import type { ExecucaoSincronizacao, FonteAno, ResultadoAno, SragRepository } from '../modules/srag/srag.repository'
-import { filtrarMunicipio } from './csv-ingestor'
+import { ESCOPO_IMPORTACAO, VERSAO_IMPORTACAO } from '../modules/srag/srag.mapper'
+import { UF } from '../modules/territorio/sergipe'
+import { filtrarPorResidencia } from './csv-ingestor'
 import type { FileCache } from './file-cache'
 import type { OpenDataSusClient } from './opendatasus.client'
 
@@ -17,7 +19,6 @@ export interface StatusSincronizacao {
 
 export interface SyncOptions {
   anos: number[]
-  municipioIbge: string
   intervaloHoras: number
   origem: string
 }
@@ -53,7 +54,7 @@ export class SyncService {
     let carregados = 0
     for (const ano of this.opcoes.anos) {
       try {
-        const conteudo = await this.cache.ler(ano, this.opcoes.municipioIbge)
+        const conteudo = await this.cache.ler(ano, ESCOPO_IMPORTACAO)
         if (!conteudo) continue
         await this.repository.salvarAno(conteudo.fonte, conteudo.casos)
         carregados++
@@ -113,7 +114,12 @@ export class SyncService {
           resultados.push({ ano, situacao: 'erro', mensagem: 'Arquivo do ano não encontrado no OpenDataSUS' })
           continue
         }
-        if (!forcar && fontesAtuais.get(ano)?.arquivo === remoto.arquivo) {
+        const atual = fontesAtuais.get(ano)
+        const mesmaImportacao =
+          atual?.arquivo === remoto.arquivo &&
+          atual.escopo === ESCOPO_IMPORTACAO &&
+          atual.versaoImportacao === VERSAO_IMPORTACAO
+        if (!forcar && mesmaImportacao) {
           resultados.push({ ano, situacao: 'sem_alteracao', arquivo: remoto.arquivo })
           continue
         }
@@ -122,8 +128,8 @@ export class SyncService {
           const inicio = Date.now()
           this.logger.info({ ano, url: remoto.url }, 'Baixando e filtrando arquivo')
           const stream = await this.client.abrirCsv(remoto.url)
-          const { casos, linhasLidas, linhasDescartadas } = await filtrarMunicipio(stream, {
-            codigoIbge: this.opcoes.municipioIbge,
+          const { casos, linhasLidas, linhasDescartadas } = await filtrarPorResidencia(stream, {
+            prefixoIbge: UF.codigoIbge,
             anoArquivo: ano,
             aoProgredir: (linhas) => {
               if (linhas % LINHAS_POR_AVISO === 0) this.logger.info({ ano, linhas }, 'Lendo CSV nacional')
@@ -139,9 +145,11 @@ export class SyncService {
             linhasLidas,
             totalCasos: casos.length,
             linhasDescartadas,
+            escopo: ESCOPO_IMPORTACAO,
+            versaoImportacao: VERSAO_IMPORTACAO,
           }
           await this.repository.salvarAno(fonte, casos)
-          await this.cache?.salvar(this.opcoes.municipioIbge, fonte, casos)
+          await this.cache?.salvar(ESCOPO_IMPORTACAO, fonte, casos)
 
           resultados.push({ ano, situacao: 'atualizado', arquivo: remoto.arquivo, totalCasos: casos.length })
           this.logger.info(

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { AGENTE, CLASSIFICACAO, EVOLUCAO, FAIXA_ETARIA, SEXO, SIM_NAO, chaves } from './srag.codes'
+import { buscarMunicipio } from '../territorio/sergipe'
 import type { FiltroCasos } from './srag.repository'
 
 function lista<T extends string>(valores: readonly [T, ...T[]]) {
@@ -31,8 +32,35 @@ const anos = z
   )
   .pipe(z.array(anoTexto).optional())
 
+const municipios = z
+  .union([z.string(), z.array(z.string())])
+  .optional()
+  .transform((v, ctx) => {
+    if (v === undefined) return undefined
+    const chaves = (Array.isArray(v) ? v : [v]).flatMap((s) => s.split(',')).map((s) => s.trim()).filter(Boolean)
+    const codigos: string[] = []
+    for (const chave of chaves) {
+      const municipio = buscarMunicipio(chave)
+      if (municipio) codigos.push(municipio.codigoIbge)
+      else ctx.addIssue({ code: 'custom', message: `Município "${chave}" não encontrado em Sergipe. Veja /v1/municipios.` })
+    }
+    return [...new Set(codigos)]
+  })
+
+export const municipioSchema = z.object({
+  municipio: z.string().transform((v, ctx) => {
+    const municipio = buscarMunicipio(v)
+    if (!municipio) {
+      ctx.addIssue({ code: 'custom', message: `Município "${v}" não encontrado em Sergipe. Veja /v1/municipios.` })
+      return z.NEVER
+    }
+    return municipio
+  }),
+})
+
 const filtroBase = z.object({
   ano: anos,
+  municipio: municipios,
   semanaInicio: semana.optional(),
   semanaFim: semana.optional(),
   dataInicio: data.optional(),
@@ -57,8 +85,9 @@ function validarIntervalos(f: Partial<FiltroBruto>, ctx: z.RefinementCtx) {
   }
 }
 
-function paraFiltro({ ano, ...resto }: Partial<FiltroBruto>): FiltroCasos {
+function paraFiltro({ ano, municipio, ...resto }: Partial<FiltroBruto>): FiltroCasos {
   const filtro: FiltroCasos = { anos: ano }
+  if (municipio?.length) filtro.municipios = municipio
   for (const [chave, valor] of Object.entries(resto)) {
     if (valor !== undefined) (filtro as Record<string, unknown>)[chave] = valor
   }
@@ -91,6 +120,11 @@ export const consultaAnosSchema = filtroBase
     const { anos: _anos, ...filtro } = paraFiltro(f)
     return filtro
   })
+
+export const consultaMunicipiosSchema = filtroBase
+  .extend({ ordem: z.enum(['casos', 'obitos', 'uti', 'nome']).default('casos') })
+  .superRefine(validarIntervalos)
+  .transform(({ ordem, ...f }) => ({ ordem, filtro: paraFiltro(f) }))
 
 export const idSchema = z.object({ id: z.string().regex(/^\d{1,20}$/, 'id deve ser o número da notificação') })
 

@@ -21,6 +21,7 @@ async function main() {
   }
 
   try {
+    await deps.conectar()
     await sync.carregarCache()
     const resultados = await sync.sincronizar({ forcar: process.argv.includes('--forcar') })
     console.table(

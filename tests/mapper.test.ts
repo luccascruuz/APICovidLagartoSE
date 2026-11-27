@@ -100,9 +100,23 @@ describe('mapearLinha', () => {
     })
   })
 
+  it('usa o nome oficial do município de residência e mantém o do CSV se ele não for de Sergipe', () => {
+    expect(mapearLinha({ ...base, CO_MUN_RES: '280480', ID_MN_RESI: 'NOSSA SENHORA DO SOCORRO' }, 2026).municipioResidencia.nome).toBe(
+      'Nossa Senhora do Socorro',
+    )
+    expect(mapearLinha({ ...base, CO_MUN_RES: '355030', ID_MN_RESI: 'SAO PAULO', SG_UF: 'SP' }, 2026).municipioResidencia).toEqual({
+      codigoIbge: '355030',
+      nome: 'SAO PAULO',
+      uf: 'SP',
+    })
+  })
+
   it('não altera textos e datas ao normalizar decimais', () => {
-    const caso = mapearLinha({ ...base, ID_MN_RESI: 'LAGARTO', DT_NOTIFIC: '2020-05-01T00:00:00.000Z' }, 2020)
-    expect(caso.municipioResidencia.nome).toBe('LAGARTO')
+    const caso = mapearLinha(
+      { ...base, CO_MUN_NOT: '280350', ID_MUNICIP: 'LAGARTO', DT_NOTIFIC: '2020-05-01T00:00:00.000Z' },
+      2020,
+    )
+    expect(caso.municipioNotificacao).toEqual({ codigoIbge: '280350', nome: 'LAGARTO' })
     expect(caso.dataNotificacao).toBe('2020-05-01')
   })
 

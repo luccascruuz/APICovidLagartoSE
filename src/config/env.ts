@@ -70,12 +70,6 @@ const schema = z.object({
   TRUST_PROXY: trustProxy,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
-  MUNICIPIO_IBGE: z
-    .string()
-    .regex(/^\d{6}$/, 'MUNICIPIO_IBGE deve ter 6 dígitos (código IBGE sem o dígito verificador)')
-    .default('280350'),
-  MUNICIPIO_NOME: z.string().min(1).default('Lagarto'),
-  MUNICIPIO_UF: z.string().length(2).default('SE'),
 
   ANOS: z.string().optional(),
   SYNC_INTERVALO_HORAS: z.coerce.number().min(0).default(12),
@@ -96,8 +90,7 @@ const schema = z.object({
       .string()
       .regex(/^mongodb(\+srv)?:\/\//, 'MONGO_URI deve começar com mongodb:// ou mongodb+srv://'),
   ),
-  MONGO_DB: z.string().regex(/^[A-Za-z0-9_-]{1,38}$/, 'Nome de banco inválido').default('srag_lagarto'),
-  MONGO_CACHE_SEGUNDOS: z.coerce.number().int().min(0).default(60),
+  MONGO_DB: z.string().regex(/^[A-Za-z0-9_-]{1,38}$/, 'Nome de banco inválido').default('srag_sergipe'),
 
   SAUDE_MAX_HORAS_SEM_SYNC: z.coerce.number().min(0).default(36),
   HEALTHCHECKS_URL: opcional(z.url({ protocol: /^https?$/ })),
@@ -117,11 +110,6 @@ function carregar() {
     host: env.HOST,
     trustProxy: env.TRUST_PROXY,
     logLevel: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
-    municipio: {
-      codigoIbge: env.MUNICIPIO_IBGE,
-      nome: env.MUNICIPIO_NOME,
-      uf: env.MUNICIPIO_UF.toUpperCase(),
-    },
     anos: parseAnos(env.ANOS),
     syncIntervaloHoras: env.SYNC_INTERVALO_HORAS,
     syncAoIniciar: env.SYNC_AO_INICIAR,
@@ -132,7 +120,6 @@ function carregar() {
     rateLimitPorMinuto: env.RATE_LIMIT_POR_MINUTO,
     mongoUri: env.MONGO_URI,
     mongoDb: env.MONGO_DB,
-    mongoCacheSegundos: env.MONGO_CACHE_SEGUNDOS,
     saudeMaxHorasSemSync: env.SAUDE_MAX_HORAS_SEM_SYNC,
     healthchecksUrl: env.HEALTHCHECKS_URL?.replace(/\/+$/, ''),
     sentryDsn: env.SENTRY_DSN,

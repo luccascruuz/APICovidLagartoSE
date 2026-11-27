@@ -137,7 +137,7 @@ describe('/status', () => {
     const json = await request(amb.app).get('/status.json')
     expect(json.status).toBe(200)
     expect(json.body.saude.status).toBe('ok')
-    expect(json.body.dados[0]).toMatchObject({ ano: 2026, totalCasos: 4 })
+    expect(json.body.dados[0]).toMatchObject({ ano: 2026, totalCasos: 5 })
     expect(json.body.integracoes).toEqual({ healthchecks: false, sentry: false })
     expect(json.body.metricas.rotas).toContainEqual(
       expect.objectContaining({ rota: 'GET /v1/srag/casos/:id', total: 3, status2xx: 2, status4xx: 1 }),

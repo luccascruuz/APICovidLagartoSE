@@ -2,7 +2,6 @@ import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { config as configBase } from '../src/config/env'
 import { criarContainer } from '../src/container'
-import { CachedSragRepository } from '../src/modules/srag/srag.cached.repository'
 import { MongoSragRepository } from '../src/modules/srag/srag.mongo.repository'
 import { criarAmbiente, criarFetchFalso } from './helpers'
 import { fonte, gerarCasos, iniciarMongo } from './mongo-helpers'
@@ -23,7 +22,7 @@ describe('sincronização gravando no MongoDB', () => {
 
     const povoar = await criarAmbiente({ repository: new MongoSragRepository(mongo.client, db), semCacheEmArquivo: true })
     const primeira = await povoar.sync.sincronizar()
-    expect(primeira[0]).toMatchObject({ ano: 2026, situacao: 'atualizado', totalCasos: 4 })
+    expect(primeira[0]).toMatchObject({ ano: 2026, situacao: 'atualizado', totalCasos: 5 })
     await povoar.limpar()
 
     const fetchSemanal = criarFetchFalso()
@@ -47,7 +46,7 @@ describe('sincronização gravando no MongoDB', () => {
     expect(terceira[0]).toMatchObject({ situacao: 'atualizado', arquivo: 'INFLUD26-09-11-2026.csv' })
     await atualizacao.limpar()
 
-    expect(await db.collection('casos').countDocuments()).toBe(4)
+    expect(await db.collection('casos').countDocuments()).toBe(5)
     expect(await db.collection('fontes').findOne({ _id: 2026 as never })).toMatchObject({ arquivo: 'INFLUD26-09-11-2026.csv' })
     expect(await db.collection('sincronizacoes').countDocuments()).toBe(3)
     const indices = (await db.collection('casos').indexes()).map((i) => i.name)
@@ -58,23 +57,28 @@ describe('sincronização gravando no MongoDB', () => {
 describe('API lendo do MongoDB, sem sincronizar (modo Vercel)', () => {
   it('serve os dados e o /health usa o histórico gravado no banco', async () => {
     const db = mongo.novoBanco()
-    const banco = new MongoSragRepository(mongo.client, db)
-    const leitura = new CachedSragRepository(banco, 60_000)
-    const api = await criarAmbiente({ repository: leitura, semSincronizacao: true })
+    const banco = new MongoSragRepository(mongo.client, db, { validadeFontesMs: 0 })
+    const api = await criarAmbiente({ repository: banco, semSincronizacao: true })
 
     expect((await request(api.app).get('/health')).status).toBe(503)
     expect((await request(api.app).get('/v1/srag/resumo')).status).toBe(503)
 
     const job = await criarAmbiente({ repository: new MongoSragRepository(mongo.client, db), semCacheEmArquivo: true })
     await job.sync.sincronizar()
-    leitura.invalidar()
 
     const saude = await request(api.app).get('/health')
     expect(saude.status).toBe(200)
     expect(saude.body.ultimoSucessoSincronizacao).toBeTruthy()
 
     expect((await request(api.app).get('/v1/srag/casos/1002')).body.dados).toMatchObject({ id: '1002', classificacao: 'influenza' })
-    expect((await request(api.app).get('/v1/srag/resumo')).body.dados.totalCasos).toBe(4)
+    expect((await request(api.app).get('/v1/srag/resumo')).body.dados.totalCasos).toBe(5)
+    expect((await request(api.app).get('/v1/srag/resumo?municipio=lagarto')).body.dados.totalCasos).toBe(4)
+    const porCidade = await request(api.app).get('/v1/srag/municipios')
+    expect(porCidade.body.dados).toHaveLength(75)
+    expect(porCidade.body.dados.slice(0, 2).map((l: { municipio: { nome: string }; totalCasos: number }) => [l.municipio.nome, l.totalCasos])).toEqual([
+      ['Lagarto', 4],
+      ['Aracaju', 1],
+    ])
 
     const status = await request(api.app).get('/status.json')
     expect(status.body.armazenamento).toBe('memoria')
@@ -97,7 +101,7 @@ describe('container', () => {
     const config = { ...configBase, mongoUri: mongo.uri, mongoDb: `container_${Date.now()}`, anos: [2026] }
     const deps = criarContainer({ origem: 'cli', comSincronizacao: true, config })
     expect(deps.armazenamento).toBe('mongodb')
-    expect(deps.repository).toBeInstanceOf(CachedSragRepository)
+    expect(deps.repository).toBeInstanceOf(MongoSragRepository)
     await deps.repository.salvarAno(fonte(2026, 2), gerarCasos(2026, 2))
     expect(await deps.estado.pronto()).toBe(true)
     await deps.encerrar()

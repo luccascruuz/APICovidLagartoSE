@@ -9,9 +9,9 @@ export interface ResultadoIngestao {
   linhasDescartadas: number
 }
 
-export async function filtrarMunicipio(
+export async function filtrarPorResidencia(
   entrada: Readable,
-  opcoes: { codigoIbge: string; anoArquivo: number; aoProgredir?: (linhasLidas: number) => void },
+  opcoes: { prefixoIbge: string; anoArquivo: number; aoProgredir?: (linhasLidas: number) => void },
 ): Promise<ResultadoIngestao> {
   const parser = parse({
     delimiter: ';',
@@ -41,7 +41,7 @@ export async function filtrarMunicipio(
       linhasLidas++
       if (opcoes.aoProgredir && linhasLidas % 100_000 === 0) opcoes.aoProgredir(linhasLidas)
 
-      if (registro[indiceMunicipio] !== opcoes.codigoIbge) continue
+      if (!registro[indiceMunicipio]?.startsWith(opcoes.prefixoIbge)) continue
 
       const linha: Record<string, string> = {}
       cabecalho.forEach((coluna, i) => {

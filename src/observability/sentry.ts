@@ -5,7 +5,7 @@ export function criarSentryReporter(opcoes: { dsn: string; ambiente: string; ver
   Sentry.init({
     dsn: opcoes.dsn,
     environment: opcoes.ambiente,
-    release: `api-srag-lagarto-se@${opcoes.versao}`,
+    release: `api-srag-sergipe@${opcoes.versao}`,
   })
 
   return {

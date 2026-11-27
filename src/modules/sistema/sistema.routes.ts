@@ -9,6 +9,7 @@ import { renderizarStatus, type StatusApi } from '../../observability/status'
 import { AppError } from '../../shared/errors'
 import { sincronizarSchema } from '../srag/srag.schemas'
 import type { SragService } from '../srag/srag.service'
+import { MUNICIPIOS, UF } from '../territorio/sergipe'
 import type { EstadoDados } from './estado-dados'
 
 const HISTORICO_NO_STATUS = 10
@@ -50,7 +51,7 @@ export function sistemaRoutes(deps: SistemaDeps): Router {
     ])
     return {
       geradoEm: new Date().toISOString(),
-      municipio: config.municipio,
+      uf: { sigla: UF.sigla, nome: UF.nome },
       armazenamento: config.mongoUri ? 'mongodb' : 'memoria',
       saude: resultadoSaude,
       dados,
@@ -84,12 +85,12 @@ export function sistemaRoutes(deps: SistemaDeps): Router {
   router.get('/v1/fonte', async (_req, res) => {
     res.json({
       dados: {
-        municipio: config.municipio,
+        uf: { sigla: UF.sigla, nome: UF.nome, codigoIbge: UF.codigoIbge, municipios: MUNICIPIOS.length },
         origem: {
           sistema: 'SIVEP-Gripe — Ministério da Saúde',
           conjuntoDeDados: config.datasetUrl,
           descricao:
-            'Casos de Síndrome Respiratória Aguda Grave (SRAG) hospitalizados e óbitos por SRAG, filtrados pelo município de residência do paciente.',
+            'Casos de Síndrome Respiratória Aguda Grave (SRAG) hospitalizados e óbitos por SRAG de residentes em Sergipe, pelo município de residência do paciente.',
         },
         anos: await service.fontes(),
         sincronizacao: await estado.sincronizacao(),

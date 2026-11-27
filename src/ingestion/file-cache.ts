@@ -3,11 +3,11 @@ import path from 'node:path'
 import type { FonteAno } from '../modules/srag/srag.repository'
 import type { CasoSrag } from '../modules/srag/srag.types'
 
-const VERSAO = 1
+const VERSAO = 2
 
 export interface ConteudoCache {
   versao: number
-  municipioIbge: string
+  escopo: string
   fonte: FonteAno
   casos: CasoSrag[]
 }
@@ -19,7 +19,7 @@ export class FileCache {
     return path.join(this.diretorio, `srag-${ano}.json`)
   }
 
-  async ler(ano: number, municipioIbge: string): Promise<ConteudoCache | null> {
+  async ler(ano: number, escopo: string): Promise<ConteudoCache | null> {
     let bruto: string
     try {
       bruto = await readFile(this.caminho(ano), 'utf8')
@@ -28,15 +28,15 @@ export class FileCache {
       throw erro
     }
     const conteudo = JSON.parse(bruto) as ConteudoCache
-    if (conteudo.versao !== VERSAO || conteudo.municipioIbge !== municipioIbge) return null
+    if (conteudo.versao !== VERSAO || conteudo.escopo !== escopo) return null
     return conteudo
   }
 
-  async salvar(municipioIbge: string, fonte: FonteAno, casos: CasoSrag[]): Promise<void> {
+  async salvar(escopo: string, fonte: FonteAno, casos: CasoSrag[]): Promise<void> {
     await mkdir(this.diretorio, { recursive: true })
     const destino = this.caminho(fonte.ano)
     const temporario = `${destino}.${process.pid}.tmp`
-    const conteudo: ConteudoCache = { versao: VERSAO, municipioIbge, fonte, casos }
+    const conteudo: ConteudoCache = { versao: VERSAO, escopo, fonte, casos }
     await writeFile(temporario, JSON.stringify(conteudo))
     await rename(temporario, destino)
   }

@@ -1,7 +1,16 @@
 import type { Request, Response } from 'express'
 import { naoEncontrado } from '../../shared/errors'
 import { DICIONARIO } from './srag.codes'
-import { consultaAnosSchema, consultaCasosSchema, consultaResumoSchema, consultaSemanasSchema, idSchema } from './srag.schemas'
+import { MUNICIPIOS } from '../territorio/sergipe'
+import {
+  consultaAnosSchema,
+  consultaCasosSchema,
+  consultaMunicipiosSchema,
+  consultaResumoSchema,
+  consultaSemanasSchema,
+  idSchema,
+  municipioSchema,
+} from './srag.schemas'
 import type { SragService } from './srag.service'
 
 const AVISO_ATRASO =
@@ -51,6 +60,36 @@ export class SragController {
       aviso:
         'O ano corrente é parcial: ele é comparado com as mesmas semanas epidemiológicas do ano anterior (criterio "mesmo_periodo"). ' +
         AVISO_ATRASO,
+    })
+  }
+
+  porMunicipio = async (req: Request, res: Response) => {
+    const { filtro, ordem } = consultaMunicipiosSchema.parse(req.query)
+    const dados = await this.service.porMunicipio(filtro, ordem)
+    res.json({
+      dados,
+      totalEstado: dados.reduce((soma, l) => soma + l.totalCasos, 0),
+      filtros: filtro,
+      aviso: 'Casos contados pelo município de residência do paciente. ' + AVISO_ATRASO,
+    })
+  }
+
+  municipios = (_req: Request, res: Response) => {
+    res.json({ dados: MUNICIPIOS, total: MUNICIPIOS.length })
+  }
+
+  municipio = (req: Request, res: Response) => {
+    const { municipio } = municipioSchema.parse(req.params)
+    res.json({
+      dados: {
+        ...municipio,
+        links: {
+          resumo: `/v1/srag/resumo?municipio=${municipio.slug}`,
+          casos: `/v1/srag/casos?municipio=${municipio.slug}`,
+          anos: `/v1/srag/anos?municipio=${municipio.slug}`,
+          semanas: `/v1/srag/semanas?municipio=${municipio.slug}`,
+        },
+      },
     })
   }
 

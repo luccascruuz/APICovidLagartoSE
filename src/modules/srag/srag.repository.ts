@@ -1,8 +1,10 @@
 import type { Agente, Classificacao, Evolucao, FaixaEtaria, Sexo, SimNao } from './srag.codes'
+import { agruparEmMemoria, type Agrupamento, type GrupoEstatisticas } from './srag.estatisticas'
 import type { CasoSrag } from './srag.types'
 
 export interface FiltroCasos {
   anos?: number[]
+  municipios?: string[]
   semanaInicio?: number
   semanaFim?: number
   dataInicio?: string
@@ -31,6 +33,8 @@ export interface FonteAno {
   linhasLidas: number
   totalCasos: number
   linhasDescartadas: number
+  escopo: string
+  versaoImportacao: number
 }
 
 export interface ResultadoAno {
@@ -52,7 +56,7 @@ export interface ExecucaoSincronizacao {
 export interface SragRepository {
   salvarAno(fonte: FonteAno, casos: CasoSrag[]): Promise<void>
   buscar(filtro: FiltroCasos, paginacao: Paginacao): Promise<{ itens: CasoSrag[]; total: number }>
-  listar(filtro: FiltroCasos): Promise<CasoSrag[]>
+  estatisticas(filtro: FiltroCasos, agrupamento?: Agrupamento): Promise<GrupoEstatisticas[]>
   buscarPorId(id: string): Promise<CasoSrag | null>
   fontes(): Promise<FonteAno[]>
   registrarSincronizacao(execucao: ExecucaoSincronizacao): Promise<void>
@@ -62,6 +66,7 @@ export interface SragRepository {
 
 export function correspondeAoFiltro(caso: CasoSrag, f: FiltroCasos): boolean {
   if (f.anos?.length && !f.anos.includes(caso.ano)) return false
+  if (f.municipios?.length && !f.municipios.includes(caso.municipioResidencia.codigoIbge)) return false
   if (f.semanaInicio !== undefined && caso.semanaEpidemiologica < f.semanaInicio) return false
   if (f.semanaFim !== undefined && caso.semanaEpidemiologica > f.semanaFim) return false
   if (f.dataInicio && caso.dataInicioSintomas < f.dataInicio) return false
@@ -103,6 +108,10 @@ export class InMemorySragRepository implements SragRepository {
       .filter((ano) => !filtro.anos?.length || filtro.anos.includes(ano))
       .flatMap((ano) => this.casosPorAno.get(ano) ?? [])
       .filter((caso) => correspondeAoFiltro(caso, filtro))
+  }
+
+  async estatisticas(filtro: FiltroCasos, agrupamento?: Agrupamento): Promise<GrupoEstatisticas[]> {
+    return agruparEmMemoria(await this.listar(filtro), agrupamento)
   }
 
   async buscar(filtro: FiltroCasos, { pagina, limite, ordem }: Paginacao) {

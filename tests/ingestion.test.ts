@@ -3,31 +3,36 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import { filtrarMunicipio } from '../src/ingestion/csv-ingestor'
+import { filtrarPorResidencia } from '../src/ingestion/csv-ingestor'
 import { OpenDataSusClient, extrairArquivos } from '../src/ingestion/opendatasus.client'
 
 const fixture = (nome: string) => path.join(__dirname, 'fixtures', nome)
+const opcoes = { prefixoIbge: '28', anoArquivo: 2026 }
 
-describe('filtrarMunicipio', () => {
-  it('mantém só os residentes do município e descarta linhas inválidas', async () => {
-    const r = await filtrarMunicipio(createReadStream(fixture('srag-amostra.csv')), { codigoIbge: '280350', anoArquivo: 2026 })
-    expect(r.linhasLidas).toBe(6)
-    expect(r.casos.map((c) => c.id).sort()).toEqual(['1001', '1002', '1003', '1005'])
+describe('filtrarPorResidencia', () => {
+  it('mantém os residentes de qualquer município de Sergipe e descarta os de fora e as linhas inválidas', async () => {
+    const r = await filtrarPorResidencia(createReadStream(fixture('srag-amostra.csv')), opcoes)
+    expect(r.linhasLidas).toBe(7)
+    expect(r.casos.map((c) => c.id).sort()).toEqual(['1001', '1002', '1003', '1005', '2001'])
     expect(r.linhasDescartadas).toBe(1)
-    expect(r.casos.every((c) => c.municipioResidencia.codigoIbge === '280350')).toBe(true)
+    expect(r.casos.every((c) => c.municipioResidencia.codigoIbge.startsWith('28'))).toBe(true)
+  })
+
+  it('usa o nome oficial do município, com acentos', async () => {
+    const r = await filtrarPorResidencia(createReadStream(fixture('srag-amostra.csv')), opcoes)
+    expect(r.casos.find((c) => c.id === '2001')?.municipioResidencia).toEqual({ codigoIbge: '280030', nome: 'Aracaju', uf: 'SE' })
+    expect(r.casos.find((c) => c.id === '1001')?.municipioResidencia.nome).toBe('Lagarto')
   })
 
   it('lida com ; e aspas dentro de campos de texto', async () => {
-    const r = await filtrarMunicipio(createReadStream(fixture('srag-amostra.csv')), { codigoIbge: '280350', anoArquivo: 2026 })
+    const r = await filtrarPorResidencia(createReadStream(fixture('srag-amostra.csv')), opcoes)
     const caso = r.casos.find((c) => c.id === '1005')
     expect(caso?.classificacao).toBe('covid19')
     expect(caso?.agentes).toEqual(['covid19'])
   })
 
   it('falha se o CSV não tiver as colunas esperadas', async () => {
-    await expect(
-      filtrarMunicipio(Readable.from(['"A";"B"\n"1";"2"\n']), { codigoIbge: '280350', anoArquivo: 2026 }),
-    ).rejects.toThrow(/colunas obrigatórias/)
+    await expect(filtrarPorResidencia(Readable.from(['"A";"B"\n"1";"2"\n']), opcoes)).rejects.toThrow(/colunas obrigatórias/)
   })
 })
 

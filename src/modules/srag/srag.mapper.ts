@@ -1,4 +1,5 @@
 import { semanaEpidemiologica } from '../../shared/epi-week'
+import { UF, buscarMunicipio } from '../territorio/sergipe'
 import {
   CLASSIFICACAO_CODIGOS,
   COMORBIDADE_COLUNAS,
@@ -31,6 +32,10 @@ import type { CasoSrag, Municipio } from './srag.types'
 export type LinhaSivep = Readonly<Record<string, string | undefined>>
 
 export const COLUNAS_OBRIGATORIAS = ['NU_NOTIFIC', 'DT_SIN_PRI', 'CO_MUN_RES'] as const
+
+export const VERSAO_IMPORTACAO = 2
+
+export const ESCOPO_IMPORTACAO = `UF:${UF.codigoIbge}`
 
 export class LinhaInvalidaError extends Error {}
 
@@ -67,6 +72,12 @@ function municipio(linha: LinhaSivep, colunaCodigo: string, colunaNome: string):
   const codigoIbge = texto(linha, colunaCodigo)
   if (!codigoIbge) return null
   return { codigoIbge, nome: texto(linha, colunaNome) }
+}
+
+function municipioDeResidencia(linha: LinhaSivep): CasoSrag['municipioResidencia'] {
+  const codigoIbge = texto(linha, 'CO_MUN_RES')
+  const oficial = buscarMunicipio(codigoIbge)
+  return { codigoIbge, nome: oficial?.nome ?? texto(linha, 'ID_MN_RESI'), uf: texto(linha, 'SG_UF') }
 }
 
 function marcados<T extends string>(linha: LinhaSivep, colunas: Readonly<Record<string, T>>): T[] {
@@ -150,11 +161,7 @@ export function mapearLinha(linha: LinhaSivep, anoArquivo: number): CasoSrag {
     semanaNotificacao: dataNotificacao ? semanaEpidemiologica(dataNotificacao).semana : null,
     dataDigitacao: parseData(texto(linha, 'DT_DIGITA')),
 
-    municipioResidencia: {
-      codigoIbge: texto(linha, 'CO_MUN_RES'),
-      nome: texto(linha, 'ID_MN_RESI'),
-      uf: texto(linha, 'SG_UF'),
-    },
+    municipioResidencia: municipioDeResidencia(linha),
     municipioNotificacao: municipio(linha, 'CO_MUN_NOT', 'ID_MUNICIP'),
     municipioInternacao: municipio(linha, 'CO_MU_INTE', 'ID_MN_INTE'),
     zona: codigo<Zona>(ZONA_CODIGOS, texto(linha, 'CS_ZONA')),

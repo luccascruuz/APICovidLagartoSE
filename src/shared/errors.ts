@@ -25,6 +25,7 @@ export function tratadorDeErros(
   aoErroInterno: (erro: unknown, contexto: Record<string, unknown>) => void = () => undefined,
 ): ErrorRequestHandler {
   return (err, req, res, _next) => {
+    res.setHeader('Cache-Control', 'no-store')
     if (err instanceof ZodError) {
       res.status(400).json({
         erro: {

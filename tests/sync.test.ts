@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { FileCache } from '../src/ingestion/file-cache'
+import { ESCOPO_IMPORTACAO, VERSAO_IMPORTACAO } from '../src/modules/srag/srag.mapper'
+import type { SragRepository } from '../src/modules/srag/srag.repository'
 import { criarAmbiente, criarFetchFalso } from './helpers'
+import { fonte, gerarCasos } from './mongo-helpers'
+
+const totalDeCasos = async (repo: SragRepository) => (await repo.estatisticas({}))[0]!.estatisticas.total
 
 let limpar: (() => Promise<void>) | undefined
 afterEach(async () => {
@@ -13,11 +19,19 @@ describe('SyncService', () => {
     limpar = amb.limpar
 
     const primeira = await amb.sync.sincronizar()
-    expect(primeira).toEqual([{ ano: 2026, situacao: 'atualizado', arquivo: 'INFLUD26-02-11-2026.csv', totalCasos: 4 }])
+    expect(primeira).toEqual([{ ano: 2026, situacao: 'atualizado', arquivo: 'INFLUD26-02-11-2026.csv', totalCasos: 5 }])
     expect(await amb.estado.pronto()).toBe(true)
 
     const [fonte] = await amb.repository.fontes()
-    expect(fonte).toMatchObject({ ano: 2026, publicadoEm: '2026-11-02', linhasLidas: 6, totalCasos: 4, linhasDescartadas: 1 })
+    expect(fonte).toMatchObject({
+      ano: 2026,
+      publicadoEm: '2026-11-02',
+      linhasLidas: 7,
+      totalCasos: 5,
+      linhasDescartadas: 1,
+      escopo: ESCOPO_IMPORTACAO,
+      versaoImportacao: VERSAO_IMPORTACAO,
+    })
 
     const segunda = await amb.sync.sincronizar()
     expect(segunda[0]?.situacao).toBe('sem_alteracao')
@@ -35,18 +49,32 @@ describe('SyncService', () => {
     const reinicio = await criarAmbiente({ config: { dataDir: amb.config.dataDir } })
     expect(await reinicio.sync.carregarCache()).toBe(1)
     expect(await reinicio.estado.pronto()).toBe(true)
-    expect((await reinicio.repository.listar({})).length).toBe(4)
+    expect(await totalDeCasos(reinicio.repository)).toBe(5)
   })
 
-  it('ignora cache de outro município', async () => {
+  it('ignora cache gravado com outro escopo', async () => {
     const amb = await criarAmbiente()
     limpar = amb.limpar
-    await amb.sync.sincronizar()
+    await new FileCache(amb.config.dataDir).salvar('MUNICIPIO:280350', fonte(2026, 2), gerarCasos(2026, 2))
+    expect(await amb.sync.carregarCache()).toBe(0)
+  })
 
-    const outro = await criarAmbiente({
-      config: { dataDir: amb.config.dataDir, municipio: { codigoIbge: '280030', nome: 'Aracaju', uf: 'SE' } },
-    })
-    expect(await outro.sync.carregarCache()).toBe(0)
+  it('reimporta o ano se ele foi importado com outra versão da leitura, mesmo com o arquivo igual', async () => {
+    const amb = await criarAmbiente()
+    limpar = amb.limpar
+    const antigo = { ...fonte(2026, 2, 'INFLUD26-02-11-2026.csv'), versaoImportacao: VERSAO_IMPORTACAO - 1 }
+    await amb.repository.salvarAno(antigo, gerarCasos(2026, 2))
+
+    const [resultado] = await amb.sync.sincronizar()
+    expect(resultado).toMatchObject({ situacao: 'atualizado', totalCasos: 5 })
+    expect((await amb.repository.fontes())[0]?.versaoImportacao).toBe(VERSAO_IMPORTACAO)
+  })
+
+  it('também reimporta se o escopo gravado for outro', async () => {
+    const amb = await criarAmbiente()
+    limpar = amb.limpar
+    await amb.repository.salvarAno({ ...fonte(2026, 2, 'INFLUD26-02-11-2026.csv'), escopo: 'MUNICIPIO:280350' }, gerarCasos(2026, 2))
+    expect((await amb.sync.sincronizar())[0]?.situacao).toBe('atualizado')
   })
 
   it('chamadas simultâneas compartilham a mesma execução', async () => {

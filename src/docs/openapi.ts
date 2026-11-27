@@ -1,4 +1,5 @@
 import type { Config } from '../config/env'
+import { UF } from '../modules/territorio/sergipe'
 import { AGENTE, CLASSIFICACAO, EVOLUCAO, FAIXA_ETARIA, SEXO, SIM_NAO } from '../modules/srag/srag.codes'
 
 const enumDe = (r: Record<string, string>) => Object.keys(r)
@@ -17,6 +18,14 @@ const listaParam = (name: string, rotulos: Record<string, string>, extra = '') =
 })
 
 const filtros = [
+  {
+    name: 'municipio',
+    in: 'query',
+    description:
+      'Município de residência em Sergipe: nome (com ou sem acento), apelido da URL ou código IBGE de 6 ou 7 dígitos. Aceita lista: lagarto,aracaju. Veja /v1/municipios.',
+    schema: { type: 'string' },
+    example: 'lagarto',
+  },
   {
     name: 'ano',
     in: 'query',
@@ -65,23 +74,25 @@ const nullable = (schema: object) => ({ ...schema, nullable: true })
 const municipio = { type: 'object', properties: { codigoIbge: { type: 'string' }, nome: { type: 'string' } } }
 
 export function criarOpenApi(config: Config) {
-  const nome = `${config.municipio.nome}-${config.municipio.uf}`
+  const nome = UF.nome
   return {
     openapi: '3.0.3',
     info: {
       title: `API SRAG ${nome}`,
-      version: '2.0.0',
+      version: '3.0.0',
       description:
-        `Casos de **Síndrome Respiratória Aguda Grave (SRAG)** de residentes em ${nome}, ` +
+        `Casos de **Síndrome Respiratória Aguda Grave (SRAG)** de residentes em ${nome}, por município, ` +
         'a partir dos microdados abertos do SIVEP-Gripe publicados pelo Ministério da Saúde no ' +
         `[OpenDataSUS](${config.datasetUrl}).\n\n` +
+        '- Todas as rotas de dados aceitam o filtro `municipio` (ex.: `?municipio=lagarto`).\n' +
         '- O Ministério atualiza o banco do ano corrente semanalmente; a API verifica periodicamente se há arquivo novo.\n' +
         '- As últimas semanas são sempre parciais por causa do atraso de notificação.\n' +
         '- Campos que poderiam identificar o paciente (data de nascimento, ocupação, textos livres) não são importados.',
       contact: { name: 'Luccas Ribeiro Cruz', email: 'luccasribe@gmail.com' },
     },
     tags: [
-      { name: 'SRAG', description: 'Casos, resumo e série semanal' },
+      { name: 'SRAG', description: 'Casos, resumo, série semanal, comparativo anual e casos por município' },
+      { name: 'Municípios', description: 'Os 75 municípios de Sergipe' },
       { name: 'Sistema', description: 'Saúde da API e origem dos dados' },
     ],
     paths: {
@@ -225,6 +236,69 @@ export function criarOpenApi(config: Config) {
           },
         },
       },
+      '/v1/srag/municipios': {
+        get: {
+          tags: ['SRAG'],
+          summary: 'Casos por município',
+          description:
+            'Uma linha por município de Sergipe (os 75, inclusive os sem casos), com totais e a participação no total do estado. ' +
+            'Aceita os mesmos filtros de /v1/srag/resumo.',
+          parameters: [
+            ...filtros,
+            { name: 'ordem', in: 'query', schema: { type: 'string', enum: ['casos', 'obitos', 'uti', 'nome'], default: 'casos' } },
+          ],
+          responses: {
+            '200': {
+              description: 'Casos por município',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: {
+                      dados: { type: 'array', items: { $ref: '#/components/schemas/CasosMunicipio' } },
+                      totalEstado: { type: 'integer' },
+                      aviso: { type: 'string' },
+                    },
+                  },
+                },
+              },
+            },
+            ...respostasErro,
+          },
+        },
+      },
+      '/v1/municipios': {
+        get: {
+          tags: ['Municípios'],
+          summary: 'Lista os municípios de Sergipe',
+          responses: {
+            '200': {
+              description: 'Municípios',
+              content: {
+                'application/json': {
+                  schema: {
+                    type: 'object',
+                    properties: { dados: { type: 'array', items: { $ref: '#/components/schemas/Municipio' } }, total: { type: 'integer' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      '/v1/municipios/{municipio}': {
+        get: {
+          tags: ['Municípios'],
+          summary: 'Um município, com links para os dados dele',
+          parameters: [
+            { name: 'municipio', in: 'path', required: true, description: 'Nome, apelido ou código IBGE', schema: { type: 'string' }, example: 'lagarto' },
+          ],
+          responses: {
+            '200': { description: 'Município' },
+            '400': { description: 'Município não encontrado em Sergipe', content: { 'application/json': { schema: { $ref: '#/components/schemas/Erro' } } } },
+          },
+        },
+      },
       '/v1/srag/dicionario': {
         get: {
           tags: ['SRAG'],
@@ -353,6 +427,28 @@ export function criarOpenApi(config: Config) {
             porFaixaEtaria: contagem(FAIXA_ETARIA, ['nao_informada']),
             suporteVentilatorio: { type: 'object', additionalProperties: { type: 'integer' } },
             agentesIdentificados: contagem(AGENTE),
+          },
+        },
+        Municipio: {
+          type: 'object',
+          properties: {
+            codigoIbge: { type: 'string', example: '280350', description: 'Código de 6 dígitos, como no SIVEP-Gripe' },
+            codigoIbge7: { type: 'string', example: '2803500' },
+            nome: { type: 'string', example: 'Lagarto' },
+            slug: { type: 'string', example: 'lagarto' },
+          },
+        },
+        CasosMunicipio: {
+          type: 'object',
+          properties: {
+            municipio: { $ref: '#/components/schemas/Municipio' },
+            totalCasos: { type: 'integer' },
+            percentualDoEstado: { type: 'number' },
+            hospitalizados: { type: 'integer' },
+            internadosUti: { type: 'integer' },
+            obitosSrag: { type: 'integer' },
+            casosEmAberto: { type: 'integer' },
+            porClassificacao: contagem(CLASSIFICACAO),
           },
         },
         ComparativoAno: {

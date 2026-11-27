@@ -1,5 +1,6 @@
 import { criarApp } from './app'
 import { criarContainer } from './container'
+import { UF } from './modules/territorio/sergipe'
 
 async function main() {
   const deps = criarContainer({ origem: 'servidor', comSincronizacao: true })
@@ -12,7 +13,7 @@ async function main() {
   const app = criarApp(deps)
   const aoIniciar = () => {
     logger.info(
-      `API SRAG ${config.municipio.nome}-${config.municipio.uf} em http://${config.host ?? 'localhost'}:${config.port} (docs em /docs)`,
+      `API SRAG ${UF.nome} em http://${config.host ?? 'localhost'}:${config.port} (docs em /docs)`,
     )
   }
   const server = config.host ? app.listen(config.port, config.host, aoIniciar) : app.listen(config.port, aoIniciar)

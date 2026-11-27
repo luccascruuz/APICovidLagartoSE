@@ -1,4 +1,3 @@
-import type { Config } from '../config/env'
 import type { StatusSincronizacao } from '../ingestion/sync.service'
 import type { ExecucaoSincronizacao, FonteAno } from '../modules/srag/srag.repository'
 import type { SnapshotMetricas } from './metricas'
@@ -7,7 +6,7 @@ import type { Saude } from './saude'
 
 export interface StatusApi {
   geradoEm: string
-  municipio: Config['municipio']
+  uf: { sigla: string; nome: string }
   armazenamento: 'mongodb' | 'memoria'
   saude: Saude
   dados: FonteAno[]
@@ -78,7 +77,7 @@ function cartao(rotulo: string, valor: string, detalhe = ''): string {
 }
 
 export function renderizarStatus(s: StatusApi): string {
-  const nome = `${s.municipio.nome}-${s.municipio.uf}`
+  const nome = s.uf.nome
   const ultima = s.sincronizacao.ultimaExecucao
   const t = s.metricas.totais
 

@@ -8,8 +8,8 @@
       "_id": "wrk_sraglagarto",
       "_type": "workspace",
       "parentId": null,
-      "name": "API SRAG Lagarto-SE",
-      "description": "Casos de SRAG de Lagarto-SE (SIVEP-Gripe / OpenDataSUS). Docs: {{ _.base_url }}/docs",
+      "name": "API SRAG Sergipe",
+      "description": "Casos de SRAG de Sergipe, por município (SIVEP-Gripe / OpenDataSUS). Docs: {{ _.base_url }}/docs",
       "scope": "collection",
       "created": 1793816600528,
       "modified": 1793816600528
@@ -41,14 +41,16 @@
         "base_url": "http://localhost:3333",
         "admin_token": "cole-aqui-o-ADMIN_TOKEN-do-seu-.env",
         "ano": "2026",
-        "caso_id": "31782924125990"
+        "caso_id": "31782924125990",
+        "municipio": "lagarto"
       },
       "dataPropertyOrder": {
         "&": [
           "base_url",
           "admin_token",
           "ano",
-          "caso_id"
+          "caso_id",
+          "municipio"
         ]
       }
     },
@@ -66,14 +68,16 @@
         "base_url": "https://SEU-PROJETO.vercel.app",
         "admin_token": "",
         "ano": "2026",
-        "caso_id": "31782924125990"
+        "caso_id": "31782924125990",
+        "municipio": "lagarto"
       },
       "dataPropertyOrder": {
         "&": [
           "base_url",
           "admin_token",
           "ano",
-          "caso_id"
+          "caso_id",
+          "municipio"
         ]
       }
     },
@@ -115,6 +119,12 @@
           "name": "ordem",
           "value": "desc",
           "disabled": false
+        },
+        {
+          "id": "pair_srag9020",
+          "name": "municipio",
+          "value": "{{ _.municipio }}",
+          "disabled": true
         },
         {
           "id": "pair_srag0006",
@@ -499,6 +509,12 @@
       "method": "GET",
       "url": "{{ _.base_url }}/v1/srag/resumo",
       "parameters": [
+        {
+          "id": "pair_srag9021",
+          "name": "municipio",
+          "value": "{{ _.municipio }}",
+          "disabled": true
+        },
         {
           "id": "pair_srag0042",
           "name": "ano",
@@ -1307,6 +1323,268 @@
       "settingFollowRedirects": "global",
       "created": 1793816600528,
       "modified": 1793816600528
+    },
+    {
+      "_id": "fld_srag9001",
+      "_type": "request_group",
+      "parentId": "wrk_sraglagarto",
+      "name": "Municípios",
+      "description": "Casos por cidade de Sergipe e lista dos 75 municípios",
+      "environment": {},
+      "environmentPropertyOrder": null,
+      "metaSortKey": -500,
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9002",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Casos por município (todas as cidades)",
+      "description": "As 75 cidades, ordenadas por casos. ordem: casos, obitos, uti ou nome.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/srag/municipios",
+      "parameters": [
+        {
+          "id": "pair_srag9003",
+          "name": "ano",
+          "value": "{{ _.ano }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_srag9004",
+          "name": "ordem",
+          "value": "casos",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 0,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9005",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Ranking de óbitos por SRAG em 2021",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/srag/municipios",
+      "parameters": [
+        {
+          "id": "pair_srag9006",
+          "name": "ano",
+          "value": "2021",
+          "disabled": false
+        },
+        {
+          "id": "pair_srag9007",
+          "name": "ordem",
+          "value": "obitos",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 100,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9008",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Casos de covid-19 por município",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/srag/municipios",
+      "parameters": [
+        {
+          "id": "pair_srag9009",
+          "name": "classificacao",
+          "value": "covid19",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 200,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9010",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Lista dos municípios de Sergipe",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/municipios",
+      "parameters": [],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 300,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9011",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Um município",
+      "description": "Aceita nome, apelido ou código IBGE. Troque a variável municipio no ambiente.",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/municipios/{{ _.municipio }}",
+      "parameters": [],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 400,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9012",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Resumo do município",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/srag/resumo",
+      "parameters": [
+        {
+          "id": "pair_srag9013",
+          "name": "municipio",
+          "value": "{{ _.municipio }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_srag9014",
+          "name": "ano",
+          "value": "{{ _.ano }}",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 500,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9015",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Comparativo anual do município",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/srag/anos",
+      "parameters": [
+        {
+          "id": "pair_srag9016",
+          "name": "municipio",
+          "value": "{{ _.municipio }}",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 600,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
+    },
+    {
+      "_id": "req_srag9017",
+      "_type": "request",
+      "parentId": "fld_srag9001",
+      "name": "Série semanal do município",
+      "description": "",
+      "method": "GET",
+      "url": "{{ _.base_url }}/v1/srag/semanas",
+      "parameters": [
+        {
+          "id": "pair_srag9018",
+          "name": "municipio",
+          "value": "{{ _.municipio }}",
+          "disabled": false
+        },
+        {
+          "id": "pair_srag9019",
+          "name": "ano",
+          "value": "{{ _.ano }}",
+          "disabled": false
+        }
+      ],
+      "headers": [],
+      "body": {},
+      "authentication": {},
+      "metaSortKey": 700,
+      "isPrivate": false,
+      "settingStoreCookies": true,
+      "settingSendCookies": true,
+      "settingDisableRenderRequestBody": false,
+      "settingEncodeUrl": true,
+      "settingRebuildPath": true,
+      "settingFollowRedirects": "global",
+      "created": 1795790018781,
+      "modified": 1795790018781
     }
   ]
 }

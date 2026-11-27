@@ -47,7 +47,7 @@ export async function criarAmbiente(opcoes: OpcoesAmbiente = {}) {
     repository,
     new OpenDataSusClient(config.datasetUrl, fetchFn),
     cache,
-    { anos: config.anos, municipioIbge: config.municipio.codigoIbge, intervaloHoras: 0, origem: 'teste' },
+    { anos: config.anos, intervaloHoras: 0, origem: 'teste' },
     logger,
     opcoes.monitoramento,
   )

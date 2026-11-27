@@ -10,8 +10,9 @@ import type { EstadoDados } from './modules/sistema/estado-dados'
 import { Metricas } from './observability/metricas'
 import { monitoramentoNulo, type Monitoramento } from './observability/monitoramento'
 import { sistemaRoutes } from './modules/sistema/sistema.routes'
+import { UF } from './modules/territorio/sergipe'
 import { SragController } from './modules/srag/srag.controller'
-import { sragRoutes } from './modules/srag/srag.routes'
+import { municipiosRoutes, sragRoutes } from './modules/srag/srag.routes'
 import type { SragService } from './modules/srag/srag.service'
 import { rotaNaoEncontrada, tratadorDeErros } from './shared/errors'
 import type { Logger } from './shared/logger'
@@ -64,22 +65,26 @@ export function criarApp(deps: AppDeps): Express {
     )
   }
 
-  app.use('/v1/srag', (_req, res, next) => {
-    res.setHeader('Cache-Control', 'public, max-age=300')
+  const cacheDeDados: express.RequestHandler = (_req, res, next) => {
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=86400')
     next()
-  })
+  }
+  app.use('/v1/srag', cacheDeDados)
+  app.use('/v1/municipios', cacheDeDados)
 
   const openApi = criarOpenApi(config)
   app.get('/openapi.json', (_req, res) => {
     res.json(openApi)
   })
-  app.use('/docs', swaggerUiRoutes(`API SRAG ${config.municipio.nome}-${config.municipio.uf}`))
+  app.use('/docs', swaggerUiRoutes(`API SRAG ${UF.nome}`))
   app.get('/', (_req, res) => {
     res.redirect('/docs')
   })
 
   app.use(sistemaRoutes({ config, estado, sync, service, metricas, monitoramento, inicioProcesso }))
-  app.use('/v1/srag', sragRoutes(new SragController(service), () => estado.pronto()))
+  const controller = new SragController(service)
+  app.use('/v1/srag', sragRoutes(controller, () => estado.pronto()))
+  app.use('/v1/municipios', municipiosRoutes(controller))
 
   app.use(rotaNaoEncontrada)
   app.use(tratadorDeErros(logger, (erro, contexto) => monitoramento.erro(erro, contexto)))
