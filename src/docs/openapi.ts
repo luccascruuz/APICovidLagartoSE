@@ -314,6 +314,19 @@ export function criarOpenApi(config: Config) {
           responses: { '200': { description: 'Metadados' } },
         },
       },
+      '/v1/fonte/arquivos': {
+        get: {
+          tags: ['Sistema'],
+          summary: 'Arquivos mais recentes publicados pelo Ministério',
+          description:
+            'Lê a página oficial do OpenDataSUS e devolve o arquivo mais recente de cada ano. ' +
+            'Usada pela sincronização quando a página recusa conexões de fora do Brasil.',
+          responses: {
+            '200': { description: 'Arquivos por ano' },
+            '502': { description: 'Página do OpenDataSUS indisponível', content: { 'application/json': { schema: { $ref: '#/components/schemas/Erro' } } } },
+          },
+        },
+      },
       '/health': {
         get: {
           tags: ['Sistema'],

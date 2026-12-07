@@ -18,6 +18,7 @@ export interface OpcoesDownload {
 const REGEX_CSV = /https:\/\/[^"'\s<>]+\/SRAG\/(\d{4})\/(INFLUD\d{2}-(\d{2})-(\d{2})-(\d{4})\.csv)/g
 
 const TIMEOUT_PAGINA_MS = 30_000
+const TIMEOUT_INDICE_MS = 90_000
 const TIMEOUT_CONEXAO_MS = 60_000
 const TIMEOUT_CONSULTA_ARQUIVO_MS = 15_000
 const CONSULTAS_SIMULTANEAS = 16
@@ -44,6 +45,11 @@ const opcoesPadrao: OpcoesDownload = {
 }
 
 export class DownloadInterrompidoError extends Error {}
+
+export interface OpcoesFontes {
+  baseArquivos?: string
+  indiceUrl?: string
+}
 
 export function extrairArquivos(html: string): Map<number, ArquivoRemoto> {
   const porAno = new Map<number, ArquivoRemoto>()
@@ -73,9 +79,34 @@ export class OpenDataSusClient {
     private readonly datasetUrl: string,
     private readonly fetchFn: FetchFn = fetch,
     download: Partial<OpcoesDownload> = {},
-    private readonly baseArquivos: string = BASE_ARQUIVOS_SRAG,
+    fontes: OpcoesFontes = {},
   ) {
     this.download = { ...opcoesPadrao, ...download }
+    this.baseArquivos = fontes.baseArquivos ?? BASE_ARQUIVOS_SRAG
+    this.indiceUrl = fontes.indiceUrl
+  }
+
+  private readonly baseArquivos: string
+  private readonly indiceUrl: string | undefined
+
+  get temIndiceRemoto(): boolean {
+    return this.indiceUrl !== undefined
+  }
+
+  async descobrirPeloIndice(): Promise<Map<number, ArquivoRemoto>> {
+    if (!this.indiceUrl) throw new Error('Índice remoto não configurado (OPENDATASUS_INDICE_URL)')
+    const resposta = await this.fetchFn(this.indiceUrl, {
+      signal: AbortSignal.timeout(TIMEOUT_INDICE_MS),
+      headers: { accept: 'application/json' },
+    })
+    if (!resposta.ok) throw new Error(`Índice remoto respondeu ${resposta.status}`)
+    const corpo = (await resposta.json()) as { dados?: { arquivos?: { url?: unknown }[] } }
+    const urls = (corpo.dados?.arquivos ?? [])
+      .map((a) => a.url)
+      .filter((url): url is string => typeof url === 'string' && url.startsWith(`${this.baseArquivos}/`))
+    const arquivos = extrairArquivos(urls.join('\n'))
+    if (arquivos.size === 0) throw new Error('Índice remoto não trouxe nenhum arquivo válido do OpenDataSUS')
+    return arquivos
   }
 
   urlDoArquivo(ano: number, publicadoEm: string): string {

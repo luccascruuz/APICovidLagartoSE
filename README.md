@@ -35,6 +35,14 @@ API com os casos de **Síndrome Respiratória Aguda Grave (SRAG)** dos moradores
 - **Cada ano registra o escopo e a versão da importação.** Se a forma de ler os dados mudar, o ano é reimportado mesmo que o arquivo do Ministério seja o mesmo.
 - **As contagens são feitas no banco.** Resumos, séries, comparativos e casos por cidade usam agregações do MongoDB, e não carregam os casos na API. A CDN da Vercel guarda as respostas por até 1 hora (os dados mudam no máximo duas vezes por dia), o que mantém o uso do Atlas baixo.
 - **Antes da primeira importação**, as rotas de dados respondem `503` com `Retry-After`, em vez de devolver listas vazias.
+
+### Quando o OpenDataSUS recusa a conexão
+
+O site do OpenDataSUS recusa, de forma intermitente, conexões vindas de fora do Brasil, como as das máquinas do GitHub Actions, que ficam nos EUA. Os CSVs em si ficam no S3 da AWS e continuam acessíveis; o problema é só a página que diz qual é o arquivo mais recente. Por isso a sincronização descobre os arquivos nesta ordem:
+
+1. **Página oficial do OpenDataSUS**, direto.
+2. **Índice pela API:** a rota `/v1/fonte/arquivos` da própria API lê a mesma página oficial. A API roda na Vercel em São Paulo (`gru1`, definido no [vercel.json](vercel.json)), com IP brasileiro. Configurado em `OPENDATASUS_INDICE_URL`; no workflow, o padrão é a API em produção. Só são aceitos links com o formato dos arquivos oficiais no S3 do Ministério.
+3. **Busca no armazenamento:** último recurso. Testa os nomes no padrão `INFLUDaa-DD-MM-AAAA.csv`, dia a dia, a partir da data do arquivo que já está no banco.
 - **Sem `MONGO_URI`**, tudo funciona em memória, com cache em `./data`. É o modo usado nos testes e para desenvolver sem banco.
 
 ## Rodando localmente
@@ -71,6 +79,7 @@ Abra http://localhost:3333/docs para ver a documentação interativa (Swagger).
 | GET | `/v1/municipios/:municipio` | Um município, com links para os dados dele |
 | GET | `/v1/srag/dicionario` | Significado de cada valor usado nas respostas |
 | GET | `/v1/fonte` | Arquivo usado para cada ano, data de publicação e status da sincronização |
+| GET | `/v1/fonte/arquivos` | Lê agora a página oficial do OpenDataSUS e devolve o arquivo mais recente de cada ano |
 | GET | `/health` | Saúde da API: `200` se ok ou degradada, `503` se indisponível |
 | GET | `/status` | Página de status (HTML) com dados, sincronização e métricas |
 | GET | `/status.json` | As mesmas informações de `/status`, em JSON |
@@ -234,6 +243,8 @@ Em repositório público, os minutos do GitHub Actions são ilimitados.
 
 3. Faça o deploy. A API fica em `https://<projeto>.vercel.app`, com HTTPS. A cada push na branch principal, ela é publicada de novo.
 
+O [vercel.json](vercel.json) fixa a região das funções em São Paulo (`gru1`). Assim a API usa IP brasileiro e consegue ler a página do OpenDataSUS quando o GitHub Actions não consegue. A região aparece em `/status`.
+
 O plano Hobby da Vercel é gratuito para uso pessoal e não comercial. Na Vercel, a API não sincroniza nem grava nada; quem faz isso é o GitHub Actions.
 
 ### Rodando como servidor comum
@@ -257,6 +268,7 @@ Veja todas as opções comentadas em [.env.example](.env.example). As principais
 | `SAUDE_MAX_HORAS_SEM_SYNC` | `36` | Horas sem sincronização bem-sucedida até `/health` responder 503 (`0` = não cobrar) |
 | `HEALTHCHECKS_URL` | vazio | URL de ping do Healthchecks.io |
 | `SENTRY_DSN` | vazio | DSN do projeto no Sentry |
+| `OPENDATASUS_INDICE_URL` | vazio | Endereço de `/v1/fonte/arquivos` de uma API rodando no Brasil, usado quando a página do OpenDataSUS recusa a conexão |
 
 ## Sobre os dados
 
@@ -298,6 +310,7 @@ src/
 ├── docs/                         # especificação OpenAPI e página do Swagger UI
 ├── scripts/sync.ts               # npm run sync / npm run povoar
 ├── container.ts                  # escolhe o armazenamento e monta as dependências
+vercel.json                       # região das funções na Vercel (São Paulo)
 ├── serverless.ts                 # app sem sincronização (usado pela Vercel)
 ├── app.ts                        # aplicação Express
 └── server.ts                     # modo servidor, com sincronização agendada

@@ -29,6 +29,7 @@ jobs:
       ANOS: 2019-atual
       MONGO_URI: ${{ secrets.MONGO_URI }}
       MONGO_DB: ${{ vars.MONGO_DB || 'srag_sergipe' }}
+      OPENDATASUS_INDICE_URL: ${{ vars.OPENDATASUS_INDICE_URL || 'https://api-covid-lagarto-se.vercel.app/v1/fonte/arquivos' }}
       HEALTHCHECKS_URL: ${{ secrets.HEALTHCHECKS_URL }}
       SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
     steps:

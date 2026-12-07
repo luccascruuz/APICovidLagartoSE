@@ -5,6 +5,7 @@ import helmet from 'helmet'
 import type { Config } from './config/env'
 import { criarOpenApi } from './docs/openapi'
 import { swaggerUiRoutes } from './docs/swagger-ui'
+import { OpenDataSusClient } from './ingestion/opendatasus.client'
 import type { SyncService } from './ingestion/sync.service'
 import type { EstadoDados } from './modules/sistema/estado-dados'
 import { Metricas } from './observability/metricas'
@@ -23,6 +24,7 @@ export interface AppDeps {
   service: SragService
   estado: EstadoDados
   sync?: SyncService
+  opendatasus?: OpenDataSusClient
   monitoramento?: Monitoramento
   metricas?: Metricas
   inicioProcesso?: Date
@@ -81,7 +83,8 @@ export function criarApp(deps: AppDeps): Express {
     res.redirect('/docs')
   })
 
-  app.use(sistemaRoutes({ config, estado, sync, service, metricas, monitoramento, inicioProcesso }))
+  const opendatasus = deps.opendatasus ?? new OpenDataSusClient(config.datasetUrl)
+  app.use(sistemaRoutes({ config, estado, sync, service, metricas, monitoramento, inicioProcesso, opendatasus }))
   const controller = new SragController(service)
   app.use('/v1/srag', sragRoutes(controller, () => estado.pronto()))
   app.use('/v1/municipios', municipiosRoutes(controller))

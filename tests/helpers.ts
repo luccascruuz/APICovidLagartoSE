@@ -43,9 +43,10 @@ export async function criarAmbiente(opcoes: OpcoesAmbiente = {}) {
   const fetchFn = opcoes.fetch ?? criarFetchFalso()
   const repository = opcoes.repository ?? new InMemorySragRepository()
   const cache = opcoes.semCacheEmArquivo ? null : new FileCache(config.dataDir)
+  const opendatasus = new OpenDataSusClient(config.datasetUrl, fetchFn, {}, { indiceUrl: config.opendatasusIndiceUrl })
   const sync = new SyncService(
     repository,
-    new OpenDataSusClient(config.datasetUrl, fetchFn),
+    opendatasus,
     cache,
     { anos: config.anos, intervaloHoras: 0, origem: 'teste' },
     logger,
@@ -59,6 +60,7 @@ export async function criarAmbiente(opcoes: OpcoesAmbiente = {}) {
     logger,
     service,
     estado,
+    opendatasus,
     sync: opcoes.semSincronizacao ? undefined : sync,
     monitoramento: opcoes.monitoramento,
     inicioProcesso: opcoes.inicioProcesso,

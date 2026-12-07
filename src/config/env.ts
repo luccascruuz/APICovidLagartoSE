@@ -76,6 +76,7 @@ const schema = z.object({
   SYNC_AO_INICIAR: booleanString.default(true),
   DATA_DIR: z.string().min(1).default('./data'),
   OPENDATASUS_DATASET_URL: z.url().default('https://dadosabertos.saude.gov.br/dataset/srag-2019-a-2026'),
+  OPENDATASUS_INDICE_URL: opcional(z.url({ protocol: /^https?$/ })),
 
   ADMIN_TOKEN: z
     .string()
@@ -115,6 +116,7 @@ function carregar() {
     syncAoIniciar: env.SYNC_AO_INICIAR,
     dataDir: env.DATA_DIR,
     datasetUrl: env.OPENDATASUS_DATASET_URL,
+    opendatasusIndiceUrl: env.OPENDATASUS_INDICE_URL,
     adminToken: env.ADMIN_TOKEN,
     corsOrigin: env.CORS_ORIGIN === '*' ? '*' : env.CORS_ORIGIN.split(',').map((o) => o.trim()),
     rateLimitPorMinuto: env.RATE_LIMIT_POR_MINUTO,

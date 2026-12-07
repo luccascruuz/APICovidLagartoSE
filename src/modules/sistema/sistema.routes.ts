@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
 import type { Config } from '../../config/env'
+import type { OpenDataSusClient } from '../../ingestion/opendatasus.client'
 import type { SyncService } from '../../ingestion/sync.service'
 import type { Metricas } from '../../observability/metricas'
 import type { Monitoramento } from '../../observability/monitoramento'
@@ -27,11 +28,16 @@ export interface SistemaDeps {
   metricas: Metricas
   monitoramento: Monitoramento
   inicioProcesso: Date
+  opendatasus: OpenDataSusClient
   sync?: SyncService
 }
 
+export function regiaoDeExecucao(): string | null {
+  return process.env.VERCEL_REGION ?? null
+}
+
 export function sistemaRoutes(deps: SistemaDeps): Router {
-  const { config, estado, service, metricas, monitoramento, inicioProcesso, sync } = deps
+  const { config, estado, service, metricas, monitoramento, inicioProcesso, sync, opendatasus } = deps
   const router = Router()
 
   const saude = async () =>
@@ -53,6 +59,7 @@ export function sistemaRoutes(deps: SistemaDeps): Router {
       geradoEm: new Date().toISOString(),
       uf: { sigla: UF.sigla, nome: UF.nome },
       armazenamento: config.mongoUri ? 'mongodb' : 'memoria',
+      regiao: regiaoDeExecucao(),
       saude: resultadoSaude,
       dados,
       sincronizacao: {
@@ -80,6 +87,24 @@ export function sistemaRoutes(deps: SistemaDeps): Router {
   router.get('/status', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.type('html').send(renderizarStatus(await status()))
+  })
+
+  router.get('/v1/fonte/arquivos', async (_req, res) => {
+    let arquivos
+    try {
+      arquivos = await opendatasus.descobrirArquivos()
+    } catch (erro) {
+      throw new AppError(502, 'OPENDATASUS_INDISPONIVEL', `Não foi possível ler a página do OpenDataSUS: ${(erro as Error).message}`)
+    }
+    res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=1800')
+    res.json({
+      dados: {
+        pagina: config.datasetUrl,
+        consultadoEm: new Date().toISOString(),
+        regiao: regiaoDeExecucao(),
+        arquivos: [...arquivos.values()].sort((a, b) => a.ano - b.ano),
+      },
+    })
   })
 
   router.get('/v1/fonte', async (_req, res) => {

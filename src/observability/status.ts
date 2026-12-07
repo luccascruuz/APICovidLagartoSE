@@ -8,6 +8,7 @@ export interface StatusApi {
   geradoEm: string
   uf: { sigla: string; nome: string }
   armazenamento: 'mongodb' | 'memoria'
+  regiao: string | null
   saude: Saude
   dados: FonteAno[]
   sincronizacao: StatusSincronizacao & { intervaloHoras: number; nesteProcesso: boolean }
@@ -278,6 +279,7 @@ footer { color: var(--suave); font-size: 13px; margin-top: 8px; }
   <section class="painel">
     <h2>Infraestrutura e monitoramento</h2>
     <div class="grade">
+      <div><span>Região da API</span><span>${esc(s.regiao ?? 'local')}</span></div>
       <div><span>Armazenamento</span><span>${selo(s.armazenamento === 'mongodb' ? 'MongoDB' : 'Memória + cache local', 'neutro')}</span></div>
       <div><span>Healthchecks.io</span><span>${integracao(s.integracoes.healthchecks)}</span></div>
       <div><span>Sentry</span><span>${integracao(s.integracoes.sentry)}</span></div>

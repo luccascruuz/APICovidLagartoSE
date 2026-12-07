@@ -86,16 +86,23 @@ export function criarContainer(opcoes: OpcoesContainer) {
     cache = new FileCache(config.dataDir)
   }
 
+  const opendatasus = new OpenDataSusClient(
+    config.datasetUrl,
+    fetch,
+    {
+      aoRetomar: ({ url, bytesRecebidos, tentativa, erro }) =>
+        logger.warn(
+          { arquivo: url.split('/').pop(), mbRecebidos: Math.round(bytesRecebidos / 1e6), tentativa, motivo: (erro as Error).message },
+          'Conexão caiu durante o download; retomando de onde parou',
+        ),
+    },
+    { indiceUrl: config.opendatasusIndiceUrl },
+  )
+
   const sync = opcoes.comSincronizacao
     ? new SyncService(
         repository,
-        new OpenDataSusClient(config.datasetUrl, fetch, {
-          aoRetomar: ({ url, bytesRecebidos, tentativa, erro }) =>
-            logger.warn(
-              { arquivo: url.split('/').pop(), mbRecebidos: Math.round(bytesRecebidos / 1e6), tentativa, motivo: (erro as Error).message },
-              'Conexão caiu durante o download; retomando de onde parou',
-            ),
-        }),
+        opendatasus,
         cache,
         {
           anos: opcoes.anos ?? config.anos,
@@ -113,6 +120,7 @@ export function criarContainer(opcoes: OpcoesContainer) {
     repository,
     sync,
     estado: new EstadoDados(repository, sync),
+    opendatasus,
     monitoramento,
     inicioProcesso,
     metricas: new Metricas(inicioProcesso),
