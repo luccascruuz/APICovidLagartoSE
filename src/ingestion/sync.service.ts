@@ -5,7 +5,7 @@ import { ESCOPO_IMPORTACAO, VERSAO_IMPORTACAO } from '../modules/srag/srag.mappe
 import { UF } from '../modules/territorio/sergipe'
 import { filtrarPorResidencia } from './csv-ingestor'
 import type { FileCache } from './file-cache'
-import type { OpenDataSusClient } from './opendatasus.client'
+import type { ArquivoRemoto, OpenDataSusClient } from './opendatasus.client'
 
 export type { ResultadoAno } from '../modules/srag/srag.repository'
 
@@ -24,6 +24,17 @@ export interface SyncOptions {
 }
 
 const LINHAS_POR_AVISO = 500_000
+const DIA_MS = 24 * 60 * 60 * 1000
+const JANELA_SEM_REFERENCIA_DIAS = 60
+const JANELA_MAXIMA_DIAS = 400
+
+function somarDias(data: string, dias: number): string {
+  return new Date(Date.parse(`${data.slice(0, 10)}T00:00:00Z`) + dias * DIA_MS).toISOString().slice(0, 10)
+}
+
+function maisRecente(a: string, b: string): string {
+  return a > b ? a : b
+}
 
 export class SyncService {
   private execucaoAtual: Promise<ResultadoAno[]> | null = null
@@ -96,6 +107,40 @@ export class SyncService {
     this.estado.proximaExecucao = null
   }
 
+  private async descobrirArquivos(fontesAtuais: Map<number, FonteAno>): Promise<Map<number, ArquivoRemoto>> {
+    try {
+      return await this.client.descobrirArquivos()
+    } catch (erroPagina) {
+      this.logger.warn(
+        { motivo: (erroPagina as Error).message },
+        'Página do OpenDataSUS indisponível; procurando os arquivos direto no armazenamento do Ministério',
+      )
+      const hoje = new Date().toISOString().slice(0, 10)
+      const ate = somarDias(hoje, 1)
+      const limite = somarDias(hoje, -JANELA_MAXIMA_DIAS)
+      const remotos = new Map<number, ArquivoRemoto>()
+
+      for (const ano of this.opcoes.anos) {
+        const conhecido = fontesAtuais.get(ano)
+        const inicio = conhecido?.publicadoEm ? somarDias(conhecido.publicadoEm, 1) : somarDias(hoje, -JANELA_SEM_REFERENCIA_DIAS)
+        const desde = maisRecente(inicio, limite)
+
+        const encontrado = await this.client.procurarArquivoMaisRecente(ano, desde, ate)
+        if (encontrado) remotos.set(ano, encontrado)
+        else if (conhecido) {
+          remotos.set(ano, { ano, arquivo: conhecido.arquivo, url: conhecido.url, publicadoEm: conhecido.publicadoEm })
+        }
+      }
+
+      if (remotos.size === 0) throw erroPagina
+      this.logger.info(
+        { anos: [...remotos.values()].map((r) => `${r.ano}: ${r.arquivo}`) },
+        'Arquivos encontrados direto no armazenamento do Ministério',
+      )
+      return remotos
+    }
+  }
+
   private async executar(forcar: boolean): Promise<ResultadoAno[]> {
     const iniciadaEm = new Date().toISOString()
     this.estado.emAndamento = true
@@ -105,8 +150,8 @@ export class SyncService {
 
     const resultados: ResultadoAno[] = []
     try {
-      const remotos = await this.client.descobrirArquivos()
       const fontesAtuais = new Map((await this.repository.fontes()).map((f) => [f.ano, f]))
+      const remotos = await this.descobrirArquivos(fontesAtuais)
 
       for (const ano of this.opcoes.anos) {
         const remoto = remotos.get(ano)

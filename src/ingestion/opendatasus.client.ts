@@ -19,6 +19,24 @@ const REGEX_CSV = /https:\/\/[^"'\s<>]+\/SRAG\/(\d{4})\/(INFLUD\d{2}-(\d{2})-(\d
 
 const TIMEOUT_PAGINA_MS = 30_000
 const TIMEOUT_CONEXAO_MS = 60_000
+const TIMEOUT_CONSULTA_ARQUIVO_MS = 15_000
+const CONSULTAS_SIMULTANEAS = 16
+const DIA_MS = 24 * 60 * 60 * 1000
+
+export const BASE_ARQUIVOS_SRAG = 'https://s3.sa-east-1.amazonaws.com/ckan.saude.gov.br/SRAG'
+
+export function nomeDoArquivo(ano: number, publicadoEm: string): string {
+  const [aaaa, mm, dd] = publicadoEm.split('-')
+  return `INFLUD${String(ano).slice(2)}-${dd}-${mm}-${aaaa}.csv`
+}
+
+export function datasEntre(desde: string, ate: string): string[] {
+  const datas: string[] = []
+  for (let t = Date.parse(`${ate}T00:00:00Z`); t >= Date.parse(`${desde}T00:00:00Z`); t -= DIA_MS) {
+    datas.push(new Date(t).toISOString().slice(0, 10))
+  }
+  return datas
+}
 
 const opcoesPadrao: OpcoesDownload = {
   tentativas: 8,
@@ -55,8 +73,34 @@ export class OpenDataSusClient {
     private readonly datasetUrl: string,
     private readonly fetchFn: FetchFn = fetch,
     download: Partial<OpcoesDownload> = {},
+    private readonly baseArquivos: string = BASE_ARQUIVOS_SRAG,
   ) {
     this.download = { ...opcoesPadrao, ...download }
+  }
+
+  urlDoArquivo(ano: number, publicadoEm: string): string {
+    return `${this.baseArquivos}/${ano}/${nomeDoArquivo(ano, publicadoEm)}`
+  }
+
+  private async existe(url: string): Promise<boolean> {
+    const resposta = await this.fetchFn(url, { method: 'HEAD', signal: AbortSignal.timeout(TIMEOUT_CONSULTA_ARQUIVO_MS) })
+    if (resposta.ok) return true
+    if (resposta.status === 403 || resposta.status === 404) return false
+    throw new Error(`Armazenamento do Ministério respondeu ${resposta.status} ao consultar ${url}`)
+  }
+
+  async procurarArquivoMaisRecente(ano: number, desde: string, ate: string): Promise<ArquivoRemoto | null> {
+    const datas = datasEntre(desde, ate)
+    for (let i = 0; i < datas.length; i += CONSULTAS_SIMULTANEAS) {
+      const lote = datas.slice(i, i + CONSULTAS_SIMULTANEAS)
+      const encontrados = await Promise.all(lote.map((data) => this.existe(this.urlDoArquivo(ano, data))))
+      const indice = encontrados.indexOf(true)
+      if (indice >= 0) {
+        const publicadoEm = lote[indice]!
+        return { ano, arquivo: nomeDoArquivo(ano, publicadoEm), url: this.urlDoArquivo(ano, publicadoEm), publicadoEm }
+      }
+    }
+    return null
   }
 
   async descobrirArquivos(): Promise<Map<number, ArquivoRemoto>> {
