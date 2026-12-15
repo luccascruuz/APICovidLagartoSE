@@ -7,7 +7,7 @@ import type { Metricas } from '../../observability/metricas'
 import type { Monitoramento } from '../../observability/monitoramento'
 import { avaliarSaude } from '../../observability/saude'
 import { renderizarStatus, type StatusApi } from '../../observability/status'
-import { AppError } from '../../shared/errors'
+import { AppError, mensagemDoErro } from '../../shared/errors'
 import { sincronizarSchema } from '../srag/srag.schemas'
 import type { SragService } from '../srag/srag.service'
 import { MUNICIPIOS, UF } from '../territorio/sergipe'
@@ -94,7 +94,7 @@ export function sistemaRoutes(deps: SistemaDeps): Router {
     try {
       arquivos = await opendatasus.descobrirArquivos()
     } catch (erro) {
-      throw new AppError(502, 'OPENDATASUS_INDISPONIVEL', `Não foi possível ler a página do OpenDataSUS: ${(erro as Error).message}`)
+      throw new AppError(502, 'OPENDATASUS_INDISPONIVEL', `Não foi possível ler a página do OpenDataSUS: ${mensagemDoErro(erro)}`)
     }
     res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=1800')
     res.json({

@@ -1,4 +1,5 @@
 import { monitoramentoNulo, type Monitoramento } from '../observability/monitoramento'
+import { mensagemDoErro } from '../shared/errors'
 import type { Logger } from '../shared/logger'
 import type { ExecucaoSincronizacao, FonteAno, ResultadoAno, SragRepository } from '../modules/srag/srag.repository'
 import { ESCOPO_IMPORTACAO, VERSAO_IMPORTACAO } from '../modules/srag/srag.mapper'
@@ -116,18 +117,18 @@ export class SyncService {
     }
 
     if (this.client.temIndiceRemoto) {
-      this.logger.warn({ motivo: (erroPagina as Error).message }, 'Página do OpenDataSUS indisponível; consultando o índice pela API')
+      this.logger.warn({ motivo: mensagemDoErro(erroPagina) }, 'Página do OpenDataSUS indisponível; consultando o índice pela API')
       try {
         const remotos = await this.client.descobrirPeloIndice()
         this.logger.info({ anos: [...remotos.values()].map((r) => `${r.ano}: ${r.arquivo}`) }, 'Arquivos obtidos pelo índice da API')
         return remotos
       } catch (erroIndice) {
-        this.logger.warn({ motivo: (erroIndice as Error).message }, 'Índice pela API indisponível')
+        this.logger.warn({ motivo: mensagemDoErro(erroIndice) }, 'Índice pela API indisponível')
       }
     }
 
     this.logger.warn(
-      { motivo: (erroPagina as Error).message },
+      { motivo: mensagemDoErro(erroPagina) },
       'Procurando os arquivos direto no armazenamento do Ministério',
     )
     const hoje = new Date().toISOString().slice(0, 10)
@@ -140,7 +141,14 @@ export class SyncService {
       const inicio = conhecido?.publicadoEm ? somarDias(conhecido.publicadoEm, 1) : somarDias(hoje, -JANELA_SEM_REFERENCIA_DIAS)
       const desde = maisRecente(inicio, limite)
 
-      const encontrado = await this.client.procurarArquivoMaisRecente(ano, desde, ate)
+      let encontrado: ArquivoRemoto | null = null
+      try {
+        encontrado = await this.client.procurarArquivoMaisRecente(ano, desde, ate)
+      } catch (erro) {
+        // Uma consulta que falha (timeout, 5xx do S3) não pode derrubar a descoberta dos outros anos:
+        // o ano fica com o arquivo que já está no banco e é procurado de novo na próxima execução.
+        this.logger.warn({ ano, motivo: mensagemDoErro(erro) }, 'Falha ao procurar o arquivo do ano no armazenamento do Ministério')
+      }
       if (encontrado) remotos.set(ano, encontrado)
       else if (conhecido) {
         remotos.set(ano, { ano, arquivo: conhecido.arquivo, url: conhecido.url, publicadoEm: conhecido.publicadoEm })
@@ -217,14 +225,14 @@ export class SyncService {
           )
         } catch (erro) {
           this.logger.error({ ano, err: erro }, 'Falha ao importar ano')
-          resultados.push({ ano, situacao: 'erro', arquivo: remoto.arquivo, mensagem: (erro as Error).message })
+          resultados.push({ ano, situacao: 'erro', arquivo: remoto.arquivo, mensagem: mensagemDoErro(erro) })
         }
       }
     } catch (erro) {
       this.logger.error({ err: erro }, 'Falha ao consultar o OpenDataSUS')
       for (const ano of this.opcoes.anos) {
         if (!resultados.some((r) => r.ano === ano)) {
-          resultados.push({ ano, situacao: 'erro', mensagem: (erro as Error).message })
+          resultados.push({ ano, situacao: 'erro', mensagem: mensagemDoErro(erro) })
         }
       }
     } finally {
