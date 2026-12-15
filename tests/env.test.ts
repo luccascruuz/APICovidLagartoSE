@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseAnos } from '../src/config/env'
+import { parseAnos, resolverTrustProxy } from '../src/config/env'
 
 describe('parseAnos', () => {
   it('vazio = ano atual e anterior', () => {
@@ -22,5 +22,20 @@ describe('parseAnos', () => {
     expect(() => parseAnos('2027', 2026)).toThrow()
     expect(() => parseAnos('2026-2024', 2026)).toThrow()
     expect(() => parseAnos('vinte', 2026)).toThrow()
+  })
+})
+
+describe('resolverTrustProxy', () => {
+  it('na Vercel, sem TRUST_PROXY, confia no proxy da Vercel', () => {
+    expect(resolverTrustProxy(undefined, { VERCEL: '1' })).toBe(1)
+  })
+
+  it('fora da Vercel, sem TRUST_PROXY, não confia em proxy nenhum', () => {
+    expect(resolverTrustProxy(undefined, {})).toBe(false)
+  })
+
+  it('TRUST_PROXY definido sempre vence, inclusive "false" na Vercel', () => {
+    expect(resolverTrustProxy('loopback', { VERCEL: '1' })).toBe('loopback')
+    expect(resolverTrustProxy(false, { VERCEL: '1' })).toBe(false)
   })
 })
