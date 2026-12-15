@@ -54,3 +54,15 @@ export function tratadorDeErros(
     res.status(500).json({ erro: { codigo: 'ERRO_INTERNO', mensagem: 'Erro interno do servidor' } })
   }
 }
+
+/**
+ * Mensagem do erro com a causa de baixo nível, quando houver.
+ * O `fetch` do Node diz só "fetch failed"; o motivo real (ECONNREFUSED, ETIMEDOUT, certificado...)
+ * fica em `erro.cause`. Sem isso, o Sentry e o histórico de sincronizações mostram só "fetch failed".
+ */
+export function mensagemDoErro(erro: unknown): string {
+  if (!(erro instanceof Error)) return String(erro)
+  const causa = erro.cause instanceof Error ? erro.cause.message : typeof erro.cause === 'string' ? erro.cause : ''
+  if (!causa || erro.message.includes(causa)) return erro.message
+  return `${erro.message} (${causa})`
+}

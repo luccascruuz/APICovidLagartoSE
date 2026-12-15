@@ -143,7 +143,23 @@ describe('sincronização com a página do OpenDataSUS fora do ar', () => {
     const { amb } = await ambiente([])
     try {
       const [resultado] = await amb.sync.sincronizar()
-      expect(resultado).toMatchObject({ situacao: 'erro', mensagem: 'fetch failed' })
+      expect(resultado).toMatchObject({ situacao: 'erro', mensagem: 'fetch failed (connect ECONNREFUSED 189.28.130.6:443)' })
+    } finally {
+      await amb.limpar()
+    }
+  })
+
+  it('falha ao consultar o armazenamento mantém o arquivo que já está no banco, em vez de derrubar a sincronização', async () => {
+    const fetchFn = (async (entrada: string | URL | Request, init?: RequestInit) => {
+      if (!String(entrada).endsWith('.csv')) throw new TypeError('fetch failed', { cause: new Error('connect ECONNREFUSED 189.28.130.6:443') })
+      if (init?.method === 'HEAD') return new Response(null, { status: 503 })
+      throw new Error('não deveria baixar nada')
+    }) as typeof fetch
+    const amb = await criarAmbiente({ fetch: fetchFn })
+    try {
+      await amb.repository.salvarAno(fonteConhecida('2026-11-30'), gerarCasos(2026, 2))
+      const [resultado] = await amb.sync.sincronizar()
+      expect(resultado).toMatchObject({ ano: 2026, situacao: 'sem_alteracao', arquivo: 'INFLUD26-30-11-2026.csv' })
     } finally {
       await amb.limpar()
     }

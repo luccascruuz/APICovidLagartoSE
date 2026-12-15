@@ -12,6 +12,7 @@ import { SragService } from './modules/srag/srag.service'
 import { Metricas } from './observability/metricas'
 import { HealthchecksPinger, criarMonitoramento } from './observability/monitoramento'
 import { criarSentryReporter } from './observability/sentry'
+import { mensagemDoErro } from './shared/errors'
 import { logger } from './shared/logger'
 
 export interface OpcoesContainer {
@@ -92,7 +93,7 @@ export function criarContainer(opcoes: OpcoesContainer) {
     {
       aoRetomar: ({ url, bytesRecebidos, tentativa, erro }) =>
         logger.warn(
-          { arquivo: url.split('/').pop(), mbRecebidos: Math.round(bytesRecebidos / 1e6), tentativa, motivo: (erro as Error).message },
+          { arquivo: url.split('/').pop(), mbRecebidos: Math.round(bytesRecebidos / 1e6), tentativa, motivo: mensagemDoErro(erro) },
           'Conexão caiu durante o download; retomando de onde parou',
         ),
     },
