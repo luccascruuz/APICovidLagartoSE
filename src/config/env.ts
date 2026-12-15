@@ -20,9 +20,10 @@ function opcional<T extends z.ZodType>(schema: T) {
 const trustProxy = z
   .string()
   .optional()
-  .transform((v, ctx): false | number | string => {
+  .transform((v, ctx): false | number | string | undefined => {
     const valor = (v ?? '').trim()
-    if (!valor || valor === 'false') return false
+    if (!valor) return undefined
+    if (valor === 'false') return false
     if (valor === 'true') {
       ctx.addIssue({
         code: 'custom',
@@ -33,6 +34,20 @@ const trustProxy = z
     if (/^\d+$/.test(valor)) return Number(valor)
     return valor
   })
+
+/**
+ * Sem TRUST_PROXY, na Vercel confia em 1 proxy: a Vercel sempre põe o IP do visitante no
+ * X-Forwarded-For (e sobrescreve o que o cliente mandou). Sem isso, o limite de requisições
+ * vê todo mundo com o IP interno da Vercel e o express-rate-limit acusa ERR_ERL_UNEXPECTED_X_FORWARDED_FOR.
+ * Fora da Vercel, o padrão continua sendo não confiar em proxy nenhum.
+ */
+export function resolverTrustProxy(
+  valor: false | number | string | undefined,
+  ambiente: Record<string, string | undefined> = process.env,
+): false | number | string {
+  if (valor !== undefined) return valor
+  return ambiente.VERCEL ? 1 : false
+}
 
 const anoAtual = new Date().getUTCFullYear()
 
@@ -109,7 +124,7 @@ function carregar() {
     nodeEnv: env.NODE_ENV,
     port: env.PORT,
     host: env.HOST,
-    trustProxy: env.TRUST_PROXY,
+    trustProxy: resolverTrustProxy(env.TRUST_PROXY),
     logLevel: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
     anos: parseAnos(env.ANOS),
     syncIntervaloHoras: env.SYNC_INTERVALO_HORAS,
